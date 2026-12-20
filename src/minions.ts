@@ -3,11 +3,16 @@
 import {
   BABBLES,
   CARRY_SPEED,
+  DELIVER_TIME,
+  GRAB_TIME,
   MINION_DEFS,
+  OFFER_TIME,
+  PICKUP_TIME,
   WALK_SPEED,
 } from './constants';
 import { nearestWalkable, onBelt } from './factory';
 import { findPath, wanderTarget } from './path';
+import { benchFront, loseCargo, onDeliverDone, onOfferDone, pickBench } from './orders';
 import type { Command, Layout, Minion, Sim, Vec } from './types';
 
 export function createMinions(layout: Layout): Minion[] {
@@ -24,6 +29,9 @@ export function createMinions(layout: Layout): Minion[] {
     boxId: null,
     carryingPart: null,
     carryingGadget: null,
+    carryOrderId: null,
+    benchId: null,
+    retryT: 0,
     phaseT: 0,
     millT: 1 + Math.random() * 3,
     anchor: { ...spot },
@@ -57,7 +65,7 @@ export function isSelectable(m: Minion): boolean {
   );
 }
 
-/** Send a minion walking somewhere (R1 command surface; extended in round 2). */
+/** Send a minion walking somewhere with no job attached. */
 export function commandWalk(sim: Sim, m: Minion, to: Vec, command: Command): boolean {
   if (!isSelectable(m)) return false;
   const target = nearestWalkable(sim.layout, to.x, to.y);
@@ -86,6 +94,71 @@ export function nearestIdle(sim: Sim, x: number, y: number): Minion | null {
   return best;
 }
 
+function toIdle(m: Minion): void {
+  m.phase = 'idle';
+  m.path = [];
+  m.command = null;
+  m.benchId = null;
+  m.retryT = 0;
+  m.anchor = { x: m.x, y: m.y };
+  m.millT = 1.5 + Math.random() * 2.5;
+}
+
+/** Point a carrying minion at the nearest bench that can take its part. */
+function headToBench(sim: Sim, m: Minion, delay: number): void {
+  m.phase = 'carry';
+  m.path = [];
+  m.benchId = null;
+  m.retryT = delay;
+}
+
+function tryHeadToBench(sim: Sim, m: Minion): boolean {
+  const bid = pickBench(sim, m);
+  if (bid === null) return false;
+  const front = benchFront(sim, bid);
+  if (front === null) return false;
+  const path = findPath(sim.layout, { x: m.x, y: m.y }, front);
+  if (path === null) return false;
+  m.benchId = bid;
+  m.path = path;
+  return true;
+}
+
+function finishGrab(sim: Sim, m: Minion): void {
+  const cmd = m.command;
+  const box =
+    cmd !== null && cmd.boxId !== undefined
+      ? sim.layout.boxes.find((b) => b.id === cmd.boxId)
+      : undefined;
+  if (cmd === null || box === undefined) {
+    toIdle(m);
+    return;
+  }
+  const order = sim.orders.find((o) => o.id === cmd.orderId && o.state === 'active');
+  m.carryingPart = box.partId;
+  m.carryOrderId = order?.id ?? null;
+  m.path = [];
+  headToBench(sim, m, 0);
+  if (!tryHeadToBench(sim, m)) m.retryT = 0.5;
+}
+
+function finishPickup(sim: Sim, m: Minion): void {
+  const cmd = m.command;
+  const item =
+    cmd !== null && cmd.itemId !== undefined
+      ? sim.items.find((i) => i.id === cmd.itemId)
+      : undefined;
+  m.command = null;
+  if (item === undefined) {
+    toIdle(m);
+    return;
+  }
+  sim.items = sim.items.filter((i) => i.id !== item.id);
+  m.carryingPart = item.part;
+  m.carryOrderId = item.orderId;
+  headToBench(sim, m, 0.2);
+}
+
 export function updateMinion(sim: Sim, m: Minion, dt: number): void {
   const layout = sim.layout;
   m.babbleT = Math.max(0, m.babbleT - dt);
@@ -101,7 +174,7 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
     if (
       layout.belt.horizontal &&
       m.x >= layout.belt.pressMouth - 10 &&
-      (m.phase === 'idle' || m.phase === 'walk')
+      (m.phase === 'idle' || m.phase === 'walk' || m.phase === 'carry' || m.phase === 'deliverWalk')
     ) {
       startPressed(sim, m);
       return;
@@ -133,18 +206,85 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
     }
     case 'walk': {
       const arrived = followPath(m, dt, m.speed);
-      if (arrived) {
-        m.walkT = 0;
-        if (m.command !== null && m.command.kind === 'wander') {
-          m.anchor = { x: m.x, y: m.y };
-        } else if (m.command !== null) {
-          // R1: station commands end in a mill around the arrival point.
-          m.anchor = { x: m.x, y: m.y };
-        }
-        m.command = null;
-        m.phase = 'idle';
-        m.millT = 1.5 + Math.random() * 2.5;
+      if (!arrived) break;
+      m.walkT = 0;
+      const cmd = m.command;
+      if (cmd === null) {
+        toIdle(m);
+        break;
       }
+      switch (cmd.kind) {
+        case 'wander':
+          toIdle(m);
+          break;
+        case 'fetch': {
+          const box = sim.layout.boxes.find((b) => b.id === cmd.boxId);
+          m.phase = 'grab';
+          m.phaseT = GRAB_TIME;
+          if (box !== undefined) m.facing = Math.atan2(box.y - m.y, box.x - m.x);
+          break;
+        }
+        case 'toBench':
+          m.phase = 'offer';
+          m.phaseT = OFFER_TIME;
+          break;
+        case 'toHatch':
+          m.phase = 'deliver';
+          m.phaseT = DELIVER_TIME;
+          m.facing = Math.atan2(layout.hatch.y - m.y, layout.hatch.x - m.x);
+          break;
+        case 'toItem':
+          m.phase = 'pickup';
+          m.phaseT = PICKUP_TIME;
+          break;
+      }
+      break;
+    }
+    case 'grab': {
+      m.phaseT -= dt;
+      if (m.phaseT <= 0) finishGrab(sim, m);
+      break;
+    }
+    case 'carry': {
+      if (m.path.length > 0) {
+        followPath(m, dt, CARRY_SPEED);
+        if (m.path.length === 0 && m.benchId !== null) {
+          m.phase = 'offer';
+          m.phaseT = OFFER_TIME;
+        }
+      } else if (m.benchId !== null) {
+        m.phase = 'offer';
+        m.phaseT = OFFER_TIME;
+      } else {
+        m.retryT -= dt;
+        if (m.retryT <= 0) {
+          if (!tryHeadToBench(sim, m)) m.retryT = 0.6;
+        }
+      }
+      break;
+    }
+    case 'offer': {
+      m.phaseT -= dt;
+      if (m.phaseT <= 0) onOfferDone(sim, m);
+      break;
+    }
+    case 'deliverWalk': {
+      const arrived = followPath(m, dt, CARRY_SPEED);
+      if (arrived) {
+        m.phase = 'deliver';
+        m.phaseT = DELIVER_TIME;
+        m.facing = Math.atan2(layout.hatch.y - m.y, layout.hatch.x - m.x);
+      }
+      break;
+    }
+    case 'deliver': {
+      m.phaseT -= dt;
+      if (m.phaseT <= 0) onDeliverDone(sim, m);
+      break;
+    }
+    case 'pickup': {
+      m.phaseT -= dt;
+      if (m.phaseT <= 0) finishPickup(sim, m);
       break;
     }
     case 'pressed': {
@@ -166,9 +306,9 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
       m.stunT -= dt;
       if (m.stunT <= 0) {
         m.phase = 'idle';
-        m.anchor = { ...m.homeSpot };
         m.x = m.homeSpot.x;
         m.y = m.homeSpot.y;
+        m.anchor = { ...m.homeSpot };
         m.command = null;
         m.resume = null;
         m.millT = 1 + Math.random() * 2;
@@ -181,10 +321,12 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
 }
 
 function startPressed(sim: Sim, m: Minion): void {
+  loseCargo(sim, m);
   m.phase = 'pressed';
   m.pressT = 0.55;
   m.path = [];
-  // Carry drops happen in round 2 (orders); R1: nothing to drop yet.
+  m.command = null;
+  m.benchId = null;
   if (m.selected) {
     m.selected = false;
     sim.selected = null;
@@ -210,11 +352,11 @@ function startReinstate(sim: Sim, m: Minion): void {
   pushToast(sim, line.replaceAll('{name}', m.def.name));
 }
 
-let toastId = 1;
+let toastSeq = 1;
 export function pushToast(sim: Sim, text: string): void {
   sim.toasts.push({ id: sim.nextToastId++, text, t: 0, life: 3.6 });
   if (sim.toasts.length > 3) sim.toasts.shift();
-  void toastId;
+  void toastSeq;
 }
 
 /** Walk along the path; returns true on arrival at the final waypoint. */
@@ -241,8 +383,4 @@ function followPath(m: Minion, dt: number, speed: number): boolean {
     return false;
   }
   return m.path.length === 0;
-}
-
-export function carrySpeed(): number {
-  return CARRY_SPEED;
 }

@@ -1,0 +1,143 @@
+// DOM order cards: patience ring, part states, ready glow, tap-to-send.
+
+import { nearestIdle, pushToast } from './minions';
+import { benchFront, dispatchDeliver } from './orders';
+import { gadgetIconDataURL, iconDataURL } from './render';
+import type { Order, Sim } from './types';
+
+const RING_C = 2 * Math.PI * 15.5;
+
+interface CardRef {
+  el: HTMLElement;
+  ring: SVGCircleElement;
+  parts: HTMLImageElement[];
+  hint: HTMLElement;
+  leaving: boolean;
+}
+
+let simRef: Sim | null = null;
+let container: HTMLElement | null = null;
+const cards = new Map<number, CardRef>();
+
+export function initUI(sim: Sim): void {
+  simRef = sim;
+  container = document.createElement('div');
+  container.id = 'orders';
+  document.body.appendChild(container);
+}
+
+function createCard(o: Order): CardRef {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.innerHTML = `
+    <svg class="ring" viewBox="0 0 36 36" aria-hidden="true">
+      <circle class="ring-bg" cx="18" cy="18" r="15.5"></circle>
+      <circle class="ring-fg" cx="18" cy="18" r="15.5"></circle>
+    </svg>
+    <img class="gadget" alt="" src="${gadgetIconDataURL(o.recipe.id, 30)}" />
+    <div class="gname"></div>
+    <div class="parts"></div>
+    <div class="hint">TAP: send a minion</div>`;
+  const gname = el.querySelector<HTMLElement>('.gname');
+  if (gname !== null) gname.textContent = o.recipe.name;
+  const partsBox = el.querySelector<HTMLElement>('.parts');
+  const parts: HTMLImageElement[] = [];
+  if (partsBox !== null) {
+    for (const p of o.recipe.parts) {
+      const img = document.createElement('img');
+      img.src = iconDataURL(p, 20);
+      img.alt = p;
+      img.className = 'p-need';
+      partsBox.appendChild(img);
+      parts.push(img);
+    }
+  }
+  const ring = el.querySelector<SVGCircleElement>('.ring-fg');
+  const hint = el.querySelector<HTMLElement>('.hint')!;
+  if (ring === null) throw new Error('card ring missing');
+  el.addEventListener('click', () => {
+    const sim = simRef;
+    if (sim === null) return;
+    const order = sim.orders.find((oo) => oo.id === o.id);
+    if (order === undefined || order.state !== 'assembled') return;
+    const bench = sim.benches.find((b) => b.gadget !== null && b.gadget.orderId === order.id);
+    if (bench === undefined) return;
+    const front = benchFront(sim, bench.id);
+    const idle = nearestIdle(sim, front?.x ?? 0, front?.y ?? 0);
+    if (idle === null) {
+      pushToast(sim, 'Nobody is free to deliver it.');
+      return;
+    }
+    dispatchDeliver(sim, idle, bench.id);
+  });
+  container?.appendChild(el);
+  return { el, ring, parts, hint, leaving: false };
+}
+
+export function updateUI(sim: Sim): void {
+  if (container === null) return;
+  const seen = new Set<number>();
+  const list = [...sim.orders].sort((a, b) => {
+    const la = a.state === 'done' || a.state === 'expired' ? 1 : 0;
+    const lb = b.state === 'done' || b.state === 'expired' ? 1 : 0;
+    if (la !== lb) return la - lb;
+    return a.patience - b.patience;
+  });
+  for (const o of list) {
+    seen.add(o.id);
+    let card = cards.get(o.id);
+    if (card === undefined) {
+      card = createCard(o);
+      cards.set(o.id, card);
+    }
+
+    const frac = Math.max(0, Math.min(1, o.patience / o.patienceMax));
+    card.ring.style.strokeDasharray = `${RING_C}`;
+    card.ring.style.strokeDashoffset = `${RING_C * (1 - frac)}`;
+    card.ring.style.stroke = frac > 0.5 ? '#46a758' : frac > 0.25 ? '#f5a524' : '#e5484d';
+
+    // Part states: buffered → done, in flight → flight, else needed.
+    const buffered = new Map<string, number>();
+    const inFlight = new Map<string, number>();
+    for (const b of sim.benches) {
+      for (const e of b.buffer) {
+        if (e.orderId !== o.id) continue;
+        buffered.set(e.part, (buffered.get(e.part) ?? 0) + 1);
+      }
+    }
+    for (const m of sim.minions) {
+      if (m.carryOrderId !== o.id || m.carryingPart === null) continue;
+      inFlight.set(m.carryingPart, (inFlight.get(m.carryingPart) ?? 0) + 1);
+    }
+    for (let i = 0; i < card.parts.length; i++) {
+      const img = card.parts[i]!;
+      const part = o.recipe.parts[i]!;
+      const buf = buffered.get(part) ?? 0;
+      const flight = inFlight.get(part) ?? 0;
+      let cls = 'p-need';
+      if (buf > 0) {
+        buffered.set(part, buf - 1);
+        cls = 'p-done';
+      } else if (flight > 0) {
+        inFlight.set(part, flight - 1);
+        cls = 'p-flight';
+      }
+      if (!img.classList.contains(cls)) img.className = cls;
+    }
+
+    const ready = o.state === 'assembled';
+    card.el.classList.toggle('ready', ready);
+    const leaving = o.state === 'done' || o.state === 'expired';
+    if (leaving && !card.leaving) {
+      card.leaving = true;
+      card.el.classList.add('leaving');
+    }
+    card.hint.style.display = ready ? 'block' : 'none';
+  }
+  for (const [id, card] of cards) {
+    if (!seen.has(id)) {
+      card.el.remove();
+      cards.delete(id);
+    }
+  }
+}

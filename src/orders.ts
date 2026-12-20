@@ -1,0 +1,373 @@
+// The order loop: spawning, patience, dispatch, bench assembly, serving, drops.
+
+import {
+  ASSEMBLE_TIME,
+  BUNDLE_MAX,
+  MAX_ORDERS,
+  ORDER_LEAVE_TIME,
+  PATIENCE_BASE,
+  RECIPES,
+  SPAWN_INTERVAL,
+} from './constants';
+import { findPath, nearestFree } from './path';
+import { pushToast } from './minions';
+import type { DropItem, Minion, Order, PartId, Sim, Vec } from './types';
+
+/** How many of `part` an order still needs (not buffered at a bench, not in flight). */
+export function partsRemaining(sim: Sim, order: Order, part: PartId): number {
+  if (order.state !== 'active') return 0;
+  const needed = order.recipe.parts.filter((p) => p === part).length;
+  let buffered = 0;
+  for (const b of sim.benches) {
+    for (const e of b.buffer) if (e.orderId === order.id && e.part === part) buffered++;
+  }
+  let inFlight = 0;
+  for (const m of sim.minions) {
+    if (m.carryOrderId === order.id && m.carryingPart === part) inFlight++;
+  }
+  return Math.max(0, needed - buffered - inFlight);
+}
+
+/** The hungriest active order that still needs `part`. */
+export function orderNeedingPart(sim: Sim, part: PartId): Order | null {
+  let best: Order | null = null;
+  for (const o of sim.orders) {
+    if (o.state !== 'active') continue;
+    if (partsRemaining(sim, o, part) <= 0) continue;
+    if (best === null || o.patience < best.patience) best = o;
+  }
+  return best;
+}
+
+export function spawnOrder(sim: Sim): void {
+  const active = sim.orders.filter((o) => o.state === 'active' || o.state === 'assembled').length;
+  if (active >= MAX_ORDERS) return;
+  const tier = sim.deliveries >= 12 ? 3 : sim.deliveries >= 6 ? 2 : 1;
+  const pool = RECIPES.filter((r) => r.tier === tier);
+  const recipe = pool[Math.floor(Math.random() * pool.length)] ?? RECIPES[0]!;
+  sim.orders.push({
+    id: sim.nextOrderId++,
+    recipe,
+    patience: PATIENCE_BASE,
+    patienceMax: PATIENCE_BASE,
+    state: 'active',
+    leavingT: 0,
+  });
+}
+
+export function updateOrders(sim: Sim, dt: number): void {
+  for (const o of sim.orders) {
+    if (o.state === 'active' || o.state === 'assembled') {
+      o.patience -= dt;
+      if (o.patience <= 0) expireOrder(sim, o);
+    } else {
+      o.leavingT += dt;
+    }
+  }
+  sim.orders = sim.orders.filter(
+    (o) => !((o.state === 'done' || o.state === 'expired') && o.leavingT >= ORDER_LEAVE_TIME),
+  );
+
+  sim.spawnT -= dt;
+  if (sim.spawnT <= 0) {
+    spawnOrder(sim);
+    sim.spawnT = SPAWN_INTERVAL;
+  }
+}
+
+export function expireOrder(sim: Sim, o: Order): void {
+  o.state = 'expired';
+  o.leavingT = 0;
+  sim.streak = 0;
+  for (const b of sim.benches) {
+    if (b.assembling !== null && b.assembling.orderId === o.id) {
+      b.assembling = null;
+      sim.poofs.push({ x: benchX(sim, b.id), y: benchY(sim, b.id), t: 0, life: 0.5, r: 22 });
+    }
+    if (b.gadget !== null && b.gadget.orderId === o.id) {
+      b.gadget = null;
+      sim.poofs.push({ x: benchX(sim, b.id), y: benchY(sim, b.id), t: 0, life: 0.5, r: 22 });
+    }
+  }
+  for (const m of sim.minions) {
+    if (m.carryingGadget !== null && m.carryingGadget.orderId === o.id) {
+      m.carryingGadget = null;
+      m.phase = 'idle';
+      m.path = [];
+      m.command = null;
+      sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
+    }
+  }
+  pushToast(sim, `Order expired: ${o.recipe.name}. Gru is not amused.`);
+}
+
+export function benchX(sim: Sim, id: number): number {
+  return sim.layout.benches.find((b) => b.id === id)?.x ?? 0;
+}
+export function benchY(sim: Sim, id: number): number {
+  return sim.layout.benches.find((b) => b.id === id)?.y ?? 0;
+}
+export function benchFront(sim: Sim, benchId: number): Vec | null {
+  const b = sim.layout.benches.find((bb) => bb.id === benchId);
+  if (b === undefined) return null;
+  return { x: b.x, y: b.y + b.h / 2 + 24 };
+}
+
+/* ---------- dispatch ---------- */
+
+function freeSlot(sim: Sim, boxId: number, m: Minion): Vec | null {
+  const box = sim.layout.boxes.find((b) => b.id === boxId);
+  if (box === undefined) return null;
+  for (const slot of box.slots) {
+    const taken = sim.minions.some(
+      (o) => o !== m && o.command?.kind === 'fetch' && o.command.boxId === boxId && Math.hypot(o.x - slot.x, o.y - slot.y) < 24,
+    );
+    if (!taken) return slot;
+  }
+  return box.slots[0] ?? null;
+}
+
+/** Tap a crate: send `m` to fetch its part for the hungriest order that needs it. */
+export function dispatchFetch(sim: Sim, m: Minion, boxId: number): boolean {
+  const box = sim.layout.boxes.find((b) => b.id === boxId);
+  if (box === undefined) return false;
+  const order = orderNeedingPart(sim, box.partId);
+  if (order === null) {
+    pushToast(sim, `No open order needs a ${box.partId} right now.`);
+    return false;
+  }
+  const slot = freeSlot(sim, boxId, m);
+  if (slot === null) return false;
+  const path = findPath(sim.layout, { x: m.x, y: m.y }, slot);
+  if (path === null) {
+    pushToast(sim, 'The crate is blocked right now.');
+    return false;
+  }
+  m.path = path;
+  m.phase = 'walk';
+  m.command = { kind: 'fetch', boxId, partId: box.partId, to: slot, orderId: order.id };
+  m.carryingPart = null;
+  m.carryOrderId = null;
+  m.benchId = null;
+  m.retryT = 0;
+  return true;
+}
+
+/** Tap a bench with a finished gadget: send `m` to deliver it to the boss window. */
+export function dispatchDeliver(sim: Sim, m: Minion, benchId: number): boolean {
+  const b = sim.benches.find((bb) => bb.id === benchId);
+  if (b === undefined) return false;
+  const gadget = b.gadget;
+  if (gadget === null) return false;
+  if (m.carryingPart !== null || m.carryingGadget !== null) {
+    pushToast(sim, `${m.def.name}'s hands are full.`);
+    return false;
+  }
+  const order = sim.orders.find((o) => o.id === gadget.orderId && o.state === 'assembled');
+  if (order === undefined) {
+    b.gadget = null;
+    return false;
+  }
+  const stand = sim.layout.hatch.stand;
+  const path = findPath(sim.layout, { x: m.x, y: m.y }, stand);
+  if (path === null) {
+    pushToast(sim, 'The boss window is blocked.');
+    return false;
+  }
+  b.gadget = null;
+  m.carryingGadget = { orderId: order.id, recipe: gadget.recipe };
+  m.path = path;
+  m.phase = 'deliverWalk';
+  m.command = { kind: 'toHatch', benchId };
+  m.carryOrderId = null;
+  m.benchId = benchId;
+  return true;
+}
+
+/** Tap a dropped item: send `m` to pick it up. */
+export function dispatchPickup(sim: Sim, m: Minion, itemId: number): boolean {
+  const item = sim.items.find((i) => i.id === itemId);
+  if (item === undefined) return false;
+  const path = findPath(sim.layout, { x: m.x, y: m.y }, item);
+  if (path === null) return false;
+  m.path = path;
+  m.phase = 'walk';
+  m.command = { kind: 'toItem', itemId };
+  m.carryingPart = null;
+  m.carryOrderId = item.orderId;
+  m.benchId = null;
+  m.retryT = 0;
+  return true;
+}
+
+/* ---------- benches ---------- */
+
+/** Nearest bench that can take a part right now. */
+export function pickBench(sim: Sim, m: Minion): number | null {
+  let best: number | null = null;
+  let bestD = Infinity;
+  for (const b of sim.benches) {
+    if (b.gadget !== null || b.buffer.length >= BUNDLE_MAX) continue;
+    const front = benchFront(sim, b.id);
+    if (front === null) continue;
+    const d = (m.x - front.x) ** 2 + (m.y - front.y) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = b.id;
+    }
+  }
+  return best;
+}
+
+export function updateBenches(sim: Sim, dt: number): void {
+  for (const b of sim.benches) {
+    if (b.assembling === null) continue;
+    b.assembling.t += dt;
+    if (Math.random() < dt * 14) {
+      const a = Math.random() * Math.PI * 2;
+      sim.sparks.push({
+        x: benchX(sim, b.id) + Math.cos(a) * 10,
+        y: benchY(sim, b.id) - 8 + Math.sin(a) * 6,
+        vx: Math.cos(a) * 40,
+        vy: Math.sin(a) * 40 - 30,
+        t: 0,
+        life: 0.35,
+        color: Math.random() < 0.5 ? '#ffd76a' : '#9fd8ff',
+      });
+    }
+    if (b.assembling.t >= b.assembling.dur) onAssembleDone(sim, b.id);
+  }
+}
+
+export function tryAssemble(sim: Sim): void {
+  for (const b of sim.benches) {
+    if (b.assembling !== null || b.gadget !== null) continue;
+    for (const o of sim.orders) {
+      if (o.state !== 'active') continue;
+      const need = new Map<PartId, number>();
+      for (const p of o.recipe.parts) need.set(p, (need.get(p) ?? 0) + 1);
+      const have = new Map<PartId, number>();
+      for (const e of b.buffer) {
+        if (e.orderId !== o.id) continue;
+        have.set(e.part, (have.get(e.part) ?? 0) + 1);
+      }
+      let ok = true;
+      for (const [part, n] of need) {
+        if ((have.get(part) ?? 0) < n) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+      b.buffer = b.buffer.filter((e) => e.orderId !== o.id);
+      b.assembling = { orderId: o.id, t: 0, dur: ASSEMBLE_TIME };
+      break;
+    }
+  }
+}
+
+export function onAssembleDone(sim: Sim, bId: number): void {
+  const b = sim.benches.find((bb) => bb.id === bId);
+  if (b === undefined) return;
+  const asm = b.assembling;
+  if (asm === null) return;
+  const order = sim.orders.find((o) => o.id === asm.orderId);
+  b.assembling = null;
+  if (order === undefined || order.state !== 'active') {
+    sim.poofs.push({ x: benchX(sim, bId), y: benchY(sim, bId), t: 0, life: 0.5, r: 20 });
+    return;
+  }
+  b.gadget = { orderId: order.id, recipe: order.recipe };
+  order.state = 'assembled';
+  const x = benchX(sim, bId);
+  const y = benchY(sim, bId);
+  for (let i = 0; i < 10; i++) {
+    const a = Math.random() * Math.PI * 2;
+    sim.sparks.push({
+      x,
+      y: y - 6,
+      vx: Math.cos(a) * 60,
+      vy: Math.sin(a) * 60 - 40,
+      t: 0,
+      life: 0.5 + Math.random() * 0.3,
+      color: i % 2 === 0 ? '#ffd76a' : '#9fd8ff',
+    });
+  }
+  sim.poofs.push({ x, y: y - 4, t: 0, life: 0.4, r: 16 });
+}
+
+/** Part handed over at the bench: buffer it, bounce it, or feed assembly. */
+export function onOfferDone(sim: Sim, m: Minion): void {
+  const part = m.carryingPart;
+  const bench = sim.benches.find((b) => b.id === m.benchId);
+  m.carryingPart = null;
+  const orderId = m.carryOrderId;
+  m.carryOrderId = null;
+  m.benchId = null;
+  m.phase = 'idle';
+  if (part === null || bench === undefined) return;
+  const orderGone = orderId !== null && !sim.orders.some((o) => o.id === orderId && o.state === 'active');
+  if (bench.gadget !== null || bench.buffer.length >= BUNDLE_MAX || orderGone) {
+    const box = sim.layout.boxes.find((b) => b.partId === part);
+    if (box !== undefined) sim.poofs.push({ x: box.x, y: box.y, t: 0, life: 0.4, r: 14 });
+    return;
+  }
+  bench.buffer.push({ part, orderId: orderId ?? -1 });
+  tryAssemble(sim);
+}
+
+/** Gadget handed in at the boss window: score it. */
+export function onDeliverDone(sim: Sim, m: Minion): void {
+  const g = m.carryingGadget;
+  m.carryingGadget = null;
+  m.phase = 'idle';
+  m.path = [];
+  m.command = null;
+  if (g === null) return;
+  const order = sim.orders.find((o) => o.id === g.orderId);
+  const hatch = sim.layout.hatch;
+  if (order === undefined || order.state !== 'assembled') {
+    sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
+    pushToast(sim, `Gru rejected the late ${g.recipe.name}.`);
+    return;
+  }
+  order.state = 'done';
+  order.leavingT = 0;
+  sim.streak += 1;
+  sim.deliveries += 1;
+  const mult = Math.min(3, 1 + sim.streak * 0.1);
+  const speedBonus = Math.round((order.patience / order.patienceMax) * 50);
+  const points = Math.round((100 + speedBonus) * mult);
+  sim.score += points;
+  sim.floaters.push({ x: hatch.x, y: hatch.y + 30, text: `+${points}`, t: 0, life: 1.1, color: '#ffd76a' });
+}
+
+/** A swept minion loses its cargo: parts hit the floor, gadgets are rejected. */
+export function loseCargo(sim: Sim, m: Minion): void {
+  if (m.carryingPart !== null) {
+    const band = sim.layout.belt.band;
+    const spot =
+      nearestFree(sim.layout, m.x, band.y - 26) ?? nearestFree(sim.layout, m.x, band.y + band.h + 26);
+    if (spot !== null) {
+      const item: DropItem = {
+        id: sim.nextItemId++,
+        part: m.carryingPart,
+        orderId: m.carryOrderId,
+        x: spot.x,
+        y: spot.y,
+      };
+      sim.items.push(item);
+      sim.poofs.push({ x: spot.x, y: spot.y, t: 0, life: 0.4, r: 12 });
+    }
+    m.carryingPart = null;
+    m.carryOrderId = null;
+  }
+  if (m.carryingGadget !== null) {
+    const g = m.carryingGadget;
+    m.carryingGadget = null;
+    const order = sim.orders.find((o) => o.id === g.orderId);
+    if (order !== undefined && order.state === 'assembled') order.state = 'active';
+    pushToast(sim, `The ${g.recipe.name} went into the press. Order back on the board.`);
+    sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
+  }
+}

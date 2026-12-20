@@ -60,6 +60,8 @@ export interface Command {
   benchId?: number;
   /** Target item id for toItem. */
   itemId?: number;
+  /** Order this fetch is tagged for. */
+  orderId?: number;
   /** Destination world point (wander). */
   to?: Vec;
 }
@@ -82,7 +84,13 @@ export interface Minion {
   boxId: number | null;
   /** Item being carried, if any. */
   carryingPart: PartId | null;
-  carryingGadget: { orderId: number; gadget: string } | null;
+  carryingGadget: { orderId: number; recipe: Recipe } | null;
+  /** The order a carried part is tagged for (set when the fetch is dispatched). */
+  carryOrderId: number | null;
+  /** Bench this minion is heading to / offering at. */
+  benchId: number | null;
+  /** Retry timer while carrying with no bench available. */
+  retryT: number;
   /** Grab/offer/deliver timers count down. */
   phaseT: number;
   /** Milling: time until next wander pick. */
@@ -121,6 +129,45 @@ export interface BoxSpot {
   reservedBy: string | null;
   /** Queue behind the reservation, front first. */
   queue: string[];
+}
+
+export interface Recipe {
+  id: string;
+  name: string;
+  tier: 1 | 2 | 3;
+  parts: PartId[];
+}
+
+export type OrderState = 'active' | 'assembled' | 'done' | 'expired';
+
+export interface Order {
+  id: number;
+  recipe: Recipe;
+  patience: number;
+  patienceMax: number;
+  state: OrderState;
+  /** Seconds the crumple/leaving animation has been running. */
+  leavingT: number;
+}
+
+export interface BenchPart {
+  part: PartId;
+  orderId: number;
+}
+
+export interface BenchState {
+  id: number;
+  buffer: BenchPart[];
+  assembling: { orderId: number; t: number; dur: number } | null;
+  gadget: { orderId: number; recipe: Recipe } | null;
+}
+
+export interface DropItem {
+  id: number;
+  part: PartId;
+  orderId: number | null;
+  x: number;
+  y: number;
 }
 
 export interface Bench {
@@ -200,6 +247,18 @@ export interface Sim {
   nextToastId: number;
   /** Belt animation clock. */
   beltT: number;
+  /** Orders on the boss wall. */
+  orders: Order[];
+  /** Runtime state of each bench (geometry lives in layout). */
+  benches: BenchState[];
+  /** Dropped parts waiting to be picked up. */
+  items: DropItem[];
+  score: number;
+  streak: number;
+  deliveries: number;
+  spawnT: number;
+  nextOrderId: number;
+  nextItemId: number;
   /** Effects: floating texts, poofs, sparks (R2+). */
   floaters: { x: number; y: number; text: string; t: number; life: number; color: string }[];
   poofs: { x: number; y: number; t: number; life: number; r: number }[];

@@ -30,6 +30,7 @@ export function drawFrame(
   drawBelt(ctx, sim);
   for (const b of sim.layout.boxes) drawBox(ctx, sim, b);
   for (const bench of sim.layout.benches) drawBench(ctx, sim, bench);
+  drawItems(ctx, sim, t);
   drawDockProps(ctx, sim);
 
   // Minions painter-sorted by y; the press housing goes after so a pressed
@@ -50,10 +51,11 @@ export function drawToasts(
   view: View,
   cssW: number,
   cssH: number,
+  bottomInset: number,
 ): void {
   if (sim.toasts.length === 0) return;
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-  let y = cssH - 24;
+  let y = cssH - bottomInset - 24;
   for (let i = sim.toasts.length - 1; i >= 0; i--) {
     const toast = sim.toasts[i]!;
     const k = toast.t / toast.life;
@@ -271,6 +273,253 @@ export function iconDataURL(part: PartId, px: number): string {
   const url = cv.toDataURL();
   iconCache.set(key, url);
   return url;
+}
+
+const gadgetCache = new Map<string, string>();
+export function gadgetIconDataURL(gadget: string, px: number): string {
+  const key = `${gadget}:${px}`;
+  const hit = gadgetCache.get(key);
+  if (hit !== undefined) return hit;
+  const cv = document.createElement('canvas');
+  cv.width = px;
+  cv.height = px;
+  const c = cv.getContext('2d');
+  if (c === null) return '';
+  drawGadgetGlyph(c, gadget, px / 2, px / 2, px * 0.9);
+  const url = cv.toDataURL();
+  gadgetCache.set(key, url);
+  return url;
+}
+
+/** Gru-verse gadget silhouettes, drawn in a 24-unit box. */
+export function drawGadgetGlyph(
+  ctx: CanvasRenderingContext2D,
+  id: string,
+  x: number,
+  y: number,
+  s: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 24, s / 24);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(15,20,30,0.55)';
+  switch (id) {
+    case 'laser': {
+      ctx.fillStyle = P.steel;
+      rr(ctx, -9, -3, 13, 7, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ff5d5d';
+      ctx.beginPath();
+      ctx.moveTo(9, -2);
+      ctx.lineTo(14, -2);
+      ctx.lineTo(9, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = P.glass;
+      ctx.beginPath();
+      ctx.arc(5, 0.5, 3, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'taser': {
+      ctx.fillStyle = '#3a4356';
+      rr(ctx, -9, -4, 14, 9, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = P.steel;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(5, -2);
+      ctx.lineTo(10, -5);
+      ctx.moveTo(5, 2);
+      ctx.lineTo(10, 5);
+      ctx.stroke();
+      ctx.strokeStyle = '#9fd8ff';
+      ctx.beginPath();
+      ctx.moveTo(10, -5);
+      ctx.lineTo(12, -1);
+      ctx.lineTo(11, 1);
+      ctx.lineTo(13, 5);
+      ctx.stroke();
+      break;
+    }
+    case 'sprayer': {
+      ctx.fillStyle = '#7fd1ff';
+      rr(ctx, -10, -6, 11, 13, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(1, -3);
+      ctx.lineTo(8, -5);
+      ctx.lineTo(8, 3);
+      ctx.lineTo(1, 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#7fd1ff';
+      for (const [dx, dy] of [
+        [11, -4],
+        [13, 0],
+        [11, 4],
+      ] as [number, number][]) {
+        ctx.beginPath();
+        ctx.arc(dx, dy, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'shrink': {
+      ctx.fillStyle = P.steel;
+      rr(ctx, -9, -3, 14, 6, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#3a4356';
+      rr(ctx, -7, 3, 5, 8, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd76a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(8, 0, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(8, -2.5);
+      ctx.lineTo(8, 2.5);
+      ctx.moveTo(6, 0.5);
+      ctx.lineTo(8, 2.5);
+      ctx.lineTo(10, 0.5);
+      ctx.stroke();
+      break;
+    }
+    case 'freeze': {
+      ctx.fillStyle = P.steel;
+      rr(ctx, -9, -3, 14, 6, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#3a4356';
+      rr(ctx, -7, 3, 5, 8, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#9fd8ff';
+      ctx.lineWidth = 1.8;
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI;
+        ctx.beginPath();
+        ctx.moveTo(8 - Math.cos(a) * 4.5, Math.sin(a) * 4.5);
+        ctx.lineTo(8 + Math.cos(a) * 4.5, -Math.sin(a) * 4.5);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'rocket': {
+      ctx.fillStyle = '#e5484d';
+      ctx.beginPath();
+      ctx.moveTo(-4, 2);
+      ctx.lineTo(-9, 8);
+      ctx.lineTo(-4, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(4, 2);
+      ctx.lineTo(9, 8);
+      ctx.lineTo(4, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#e8edf5';
+      rr(ctx, -4, -9, 8, 15, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e5484d';
+      ctx.beginPath();
+      ctx.moveTo(0, -13);
+      ctx.lineTo(4, -7);
+      ctx.lineTo(-4, -7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffb347';
+      ctx.beginPath();
+      ctx.moveTo(-2.5, 6);
+      ctx.lineTo(2.5, 6);
+      ctx.lineTo(0, 12);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'px41': {
+      ctx.fillStyle = '#e879f9';
+      rr(ctx, -6, -5, 12, 13, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#c026d3';
+      rr(ctx, -4, 2, 8, 6, 3);
+      ctx.fill();
+      ctx.fillStyle = P.steelDark;
+      ctx.fillRect(-3, -9, 6, 4);
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-3, -2);
+      ctx.lineTo(-3, 4);
+      ctx.stroke();
+      break;
+    }
+    case 'shark': {
+      ctx.fillStyle = '#7d8794';
+      rr(ctx, -5, -8, 9, 13, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-5, -6);
+      ctx.lineTo(-10, -10);
+      ctx.lineTo(-8, -3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#6ee7b7';
+      ctx.beginPath();
+      ctx.moveTo(4, -4);
+      ctx.lineTo(12, 0);
+      ctx.lineTo(4, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#23262c';
+      ctx.beginPath();
+      ctx.arc(5, -1.5, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(5 + i * 2.2, 1.6);
+        ctx.lineTo(6.1 + i * 2.2, 3.4);
+        ctx.lineTo(7.2 + i * 2.2, 1.6);
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+    }
+    case 'magnet': {
+      ctx.strokeStyle = '#e5484d';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, -1, 7, Math.PI, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#e5484d';
+      ctx.fillRect(-9.5, -1, 5, 8);
+      ctx.fillRect(4.5, -1, 5, 8);
+      ctx.fillStyle = '#e8edf5';
+      ctx.fillRect(-9.5, 7, 5, 4);
+      ctx.fillRect(4.5, 7, 5, 4);
+      break;
+    }
+    default: {
+      ctx.fillStyle = P.steel;
+      rr(ctx, -8, -6, 16, 12, 3);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+  }
+  ctx.restore();
 }
 
 /* ---------- floor, zones, decor ---------- */
@@ -575,7 +824,59 @@ function drawBench(ctx: CanvasRenderingContext2D, sim: Sim, bench: Bench): void 
   ctx.fillStyle = P.steelDark;
   ctx.fillRect(x + 6, y + bench.h - 10, 10, 6);
   ctx.fillRect(x + bench.w - 16, y + bench.h - 10, 10, 6);
-  void sim;
+
+  const st = sim.benches.find((b) => b.id === bench.id);
+  if (st === undefined) return;
+
+  // Buffered parts waiting on the table edge.
+  for (let i = 0; i < st.buffer.length; i++) {
+    const e = st.buffer[i]!;
+    drawPartIcon(ctx, e.part, x + 10 + i * 13, y - 9, 12);
+  }
+
+  // Assembly progress bar.
+  if (st.assembling !== null) {
+    const frac = Math.min(1, st.assembling.t / st.assembling.dur);
+    ctx.fillStyle = 'rgba(15,20,30,0.7)';
+    rr(ctx, bench.x - 22, y - 20, 44, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = P.caution;
+    rr(ctx, bench.x - 21, y - 19, 42 * frac, 4, 2);
+    ctx.fill();
+  }
+
+  // Finished gadget: glowing, pulsing, ready to send.
+  if (st.gadget !== null) {
+    const pulse = 1 + Math.sin(sim.time * 4) * 0.06;
+    ctx.save();
+    ctx.translate(bench.x, bench.y - 6);
+    ctx.scale(pulse, pulse);
+    ctx.shadowColor = '#ffd76a';
+    ctx.shadowBlur = 16;
+    drawGadgetGlyph(ctx, st.gadget.recipe.id, 0, 0, 30);
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = 0.5 + Math.sin(sim.time * 4) * 0.25;
+    ctx.strokeStyle = '#ffd76a';
+    ctx.lineWidth = 2;
+    ellipse(ctx, bench.x, bench.y + bench.h / 2 + 4, bench.w / 2 + 4, 6);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** Dropped parts on the floor, glowing so nobody misses them. */
+function drawItems(ctx: CanvasRenderingContext2D, sim: Sim, t: number): void {
+  for (const it of sim.items) {
+    ctx.save();
+    ctx.globalAlpha = 0.45 + Math.sin(t * 5 + it.id) * 0.2;
+    ctx.strokeStyle = P.caution;
+    ctx.lineWidth = 2;
+    ellipse(ctx, it.x, it.y + 4, 14, 6);
+    ctx.stroke();
+    ctx.restore();
+    drawPartIcon(ctx, it.part, it.x, it.y, 18);
+  }
 }
 
 function drawHatch(ctx: CanvasRenderingContext2D, sim: Sim): void {
@@ -611,8 +912,18 @@ function drawMonitorWall(ctx: CanvasRenderingContext2D, sim: Sim, t: number): vo
 
   if (L.preset === 'landscape') {
     drawScreen(ctx, 40, 12, 240, 50, () => {
-      text(ctx, 'MINION SHIFT', 160, 28, 15, P.caution, 800);
-      text(ctx, "Gru's factory · night shift", 160, 46, 9, P.textDim, 600);
+      text(ctx, 'SCORE', 160, 24, 9, P.textDim, 700);
+      text(ctx, `${sim.score}`, 160, 40, 18, P.caution, 800);
+      text(
+        ctx,
+        sim.streak > 0 ? `streak ×${Math.min(3, 1 + sim.streak * 0.1).toFixed(1)}` : 'no streak yet',
+        250,
+        52,
+        8,
+        P.textDim,
+        600,
+        'right',
+      );
     });
     drawScreen(ctx, 360, 10, 240, 54, () => drawGru(ctx, 480, 37, 1, t, sim));
     drawScreen(ctx, 660, 12, 140, 50, () => {
@@ -621,8 +932,8 @@ function drawMonitorWall(ctx: CanvasRenderingContext2D, sim: Sim, t: number): vo
     });
   } else {
     drawScreen(ctx, 24, 14, 150, 56, () => {
-      text(ctx, 'MINION', 99, 30, 13, P.caution, 800);
-      text(ctx, 'SHIFT', 99, 48, 13, P.caution, 800);
+      text(ctx, 'SCORE', 99, 26, 9, P.textDim, 700);
+      text(ctx, `${sim.score}`, 99, 44, 15, P.caution, 800);
     });
     drawScreen(ctx, 190, 12, 290, 60, () => drawGru(ctx, 300, 42, 1.05, t, sim));
   }
@@ -1003,9 +1314,11 @@ function drawMinion(ctx: CanvasRenderingContext2D, sim: Sim, m: Minion, t: numbe
     ctx.fill();
   }
 
-  // Carried part.
+  // Carried part / gadget.
   if (m.carryingPart !== null) {
     drawPartIcon(ctx, m.carryingPart, 0, -22, 15);
+  } else if (m.carryingGadget !== null) {
+    drawGadgetGlyph(ctx, m.carryingGadget.recipe.id, 0, -24, 16);
   }
 
   ctx.restore(); // rotation/scale

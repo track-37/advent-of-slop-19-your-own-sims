@@ -23,3 +23,148 @@ body {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* ---------- order cards ---------- */
+
+#orders {
+  position: fixed;
+  right: 10px;
+  top: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+#orders .card {
+  pointer-events: auto;
+  position: relative;
+  width: 138px;
+  padding: 6px 8px 7px;
+  background: rgba(16, 21, 33, 0.92);
+  border: 1px solid rgba(154, 165, 181, 0.35);
+  border-radius: 10px;
+  color: #e8edf5;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  cursor: default;
+}
+
+#orders .card.ready {
+  border-color: #ffd76a;
+  box-shadow: 0 0 14px rgba(255, 215, 106, 0.45);
+  cursor: pointer;
+}
+
+#orders .card.leaving {
+  animation: crumple 0.9s ease-in forwards;
+}
+
+@keyframes crumple {
+  to {
+    transform: scale(0.55) rotate(9deg);
+    opacity: 0;
+  }
+}
+
+#orders .ring {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 30px;
+  height: 30px;
+}
+
+#orders .ring circle {
+  fill: none;
+  stroke-width: 3.5;
+  transform: rotate(-90deg);
+  transform-origin: 18px 18px;
+}
+
+#orders .ring-bg {
+  stroke: rgba(255, 255, 255, 0.14);
+}
+
+#orders .gadget {
+  width: 26px;
+  height: 26px;
+  display: block;
+}
+
+#orders .gname {
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-top: 2px;
+  padding-right: 30px;
+  line-height: 1.15;
+}
+
+#orders .parts {
+  display: flex;
+  gap: 3px;
+  margin-top: 4px;
+}
+
+#orders .parts img {
+  width: 19px;
+  height: 19px;
+  border-radius: 4px;
+}
+
+#orders .parts .p-need {
+  opacity: 1;
+}
+
+#orders .parts .p-flight {
+  opacity: 0.55;
+}
+
+#orders .parts .p-done {
+  opacity: 0.35;
+  outline: 2px solid #46a758;
+}
+
+#orders .hint {
+  display: none;
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #ffd76a;
+  margin-top: 4px;
+  letter-spacing: 0.04em;
+}
+
+@media (max-aspect-ratio: 115/100) {
+  #orders {
+    top: auto;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  #orders .card {
+    width: 116px;
+    flex: 0 0 auto;
+  }
+}
+
+/* Narrow landscape windows: no room for a right column, use the bottom row. */
+@media (max-width: 899px) and (min-aspect-ratio: 115/100) {
+  #orders {
+    top: auto;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  #orders .card {
+    width: 116px;
+    flex: 0 0 auto;
+  }
+}

@@ -2,10 +2,18 @@
 
 import { buildLayout, pickPreset, pointInRect } from './factory';
 import { commandWalk, createMinions, isSelectable, nearestIdle, pushToast, updateMinion } from './minions';
+import {
+  dispatchDeliver,
+  dispatchFetch,
+  dispatchPickup,
+  updateBenches,
+  updateOrders,
+} from './orders';
 import { findPath } from './path';
 import { drawFrame, drawToasts } from './render';
 import type { Layout, Minion, Sim, View } from './types';
 import './style.css';
+import { initUI, updateUI } from './ui';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -30,6 +38,15 @@ function makeSim(layout: Layout): Sim {
     toasts: [],
     nextToastId: 1,
     beltT: 0,
+    orders: [],
+    benches: layout.benches.map((b) => ({ id: b.id, buffer: [], assembling: null, gadget: null })),
+    items: [],
+    score: 0,
+    streak: 0,
+    deliveries: 0,
+    spawnT: 2.5,
+    nextOrderId: 1,
+    nextItemId: 1,
     floaters: [],
     poofs: [],
     sparks: [],
@@ -38,6 +55,7 @@ function makeSim(layout: Layout): Sim {
 
 const initialPreset = pickPreset(window.innerWidth, window.innerHeight);
 const sim: Sim = makeSim(buildLayout(initialPreset));
+initUI(sim);
 
 function resize(): void {
   const cssW = Math.max(1, canvas.clientWidth);
@@ -73,8 +91,11 @@ function resize(): void {
     sim.selected = null;
     pushToast(sim, 'Factory re-tooled for the new shift angle!');
   }
-  view.scale = Math.min(cssW / sim.layout.w, cssH / sim.layout.h);
-  view.offsetX = (cssW - sim.layout.w * view.scale) / 2;
+  // Landscape keeps a right-hand column free for the DOM order cards.
+  const cardInset = sim.layout.preset === 'landscape' && cssW >= 900 ? 168 : 0;
+  const availW = cssW - cardInset;
+  view.scale = Math.min(availW / sim.layout.w, cssH / sim.layout.h);
+  view.offsetX = (availW - sim.layout.w * view.scale) / 2;
   view.offsetY = (cssH - sim.layout.h * view.scale) / 2;
 }
 
@@ -88,6 +109,8 @@ resize();
 function updateSim(dt: number): void {
   sim.time += dt;
   sim.beltT += dt;
+  updateOrders(sim, dt);
+  updateBenches(sim, dt);
   for (const m of sim.minions) updateMinion(sim, m, dt);
 
   // Soft separation: milling minions must not stack into one blob.
@@ -106,7 +129,7 @@ function updateSim(dt: number): void {
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const d = Math.hypot(dx, dy);
-      const minDist = 26;
+      const minDist = 34;
       if (d > 0.001 && d < minDist) {
         const push = ((minDist - d) / 2) * 0.6;
         const ux = dx / d;
@@ -175,14 +198,22 @@ function select(m: Minion | null): void {
 }
 
 interface Hit {
-  kind: 'minion' | 'box' | 'bench' | 'hatch' | 'floor';
+  kind: 'minion' | 'item' | 'box' | 'bench' | 'hatch' | 'floor';
   minion?: Minion;
+  itemId?: number;
   boxId?: number;
   benchId?: number;
 }
 
 function hitTest(x: number, y: number): Hit {
-  // Minions first (they stand above everything).
+  // A glowing finished gadget wins the tap over anything standing near it.
+  for (const bench of sim.layout.benches) {
+    const st = sim.benches.find((b) => b.id === bench.id);
+    if (st?.gadget !== undefined && st.gadget !== null) {
+      if ((bench.x - x) ** 2 + (bench.y - 6 - y) ** 2 < 24 * 24) return { kind: 'bench', benchId: bench.id };
+    }
+  }
+  // Minions next (they stand above everything).
   let best: Minion | null = null;
   let bestD = 22 * 22;
   for (const m of sim.minions) {
@@ -193,6 +224,9 @@ function hitTest(x: number, y: number): Hit {
     }
   }
   if (best !== null) return { kind: 'minion', minion: best };
+  for (const it of sim.items) {
+    if ((it.x - x) ** 2 + (it.y - y) ** 2 < 18 * 18) return { kind: 'item', itemId: it.id };
+  }
   for (const b of sim.layout.boxes) {
     if (pointInRect(x, y, { x: b.x - 30, y: b.y - 30, w: 60, h: 60 })) return { kind: 'box', boxId: b.id };
   }
@@ -212,23 +246,6 @@ function hitTest(x: number, y: number): Hit {
   return { kind: 'floor' };
 }
 
-/** Send a minion to a point; auto-dispatch the nearest idle minion when none is selected. */
-function dispatch(x: number, y: number, describe: string): void {
-  const sel = selectedMinion();
-  if (sel !== null) {
-    if (!commandWalk(sim, sel, { x, y }, { kind: 'wander', to: { x, y } })) {
-      pushToast(sim, `${sel.def.name} can't reach the ${describe} right now.`);
-    }
-    return;
-  }
-  const idle = nearestIdle(sim, x, y);
-  if (idle === null) {
-    pushToast(sim, 'Every minion is mid-job — tap one, then tap a target.');
-    return;
-  }
-  commandWalk(sim, idle, { x, y }, { kind: 'wander', to: { x, y } });
-}
-
 function handleTap(x: number, y: number): void {
   const hit = hitTest(x, y);
   switch (hit.kind) {
@@ -239,28 +256,68 @@ function handleTap(x: number, y: number): void {
       else select(m);
       return;
     }
+    case 'item': {
+      const sel = selectedMinion();
+      const target = sel ?? nearestIdle(sim, x, y);
+      if (target === null || !dispatchPickup(sim, target, hit.itemId!)) {
+        pushToast(sim, 'Nobody is free to pick that up.');
+      }
+      return;
+    }
     case 'box': {
       const box = sim.layout.boxes.find((b) => b.id === hit.boxId)!;
-      const slot = box.slots[0]!;
-      dispatch(slot.x, slot.y, `${box.partId} crate`);
+      const sel = selectedMinion();
+      if (sel !== null) {
+        if (!isSelectable(sel)) return;
+        if (sel.carryingPart !== null || sel.carryingGadget !== null) {
+          pushToast(sim, `${sel.def.name}'s hands are full.`);
+          return;
+        }
+        dispatchFetch(sim, sel, box.id);
+        return;
+      }
+      const idle = nearestIdle(sim, x, y);
+      if (idle === null) {
+        pushToast(sim, 'Every minion is mid-job — tap one, then tap a target.');
+        return;
+      }
+      dispatchFetch(sim, idle, box.id);
       return;
     }
     case 'bench': {
       const bench = sim.layout.benches.find((b) => b.id === hit.benchId)!;
-      dispatch(bench.x, bench.y + bench.h / 2 + 24, 'bench');
+      const state = sim.benches.find((b) => b.id === bench.id);
+      if (state === undefined || state.gadget === null) {
+        if (selectedMinion() !== null) pushToast(sim, 'Nothing finished on that bench yet.');
+        return;
+      }
+      const sel = selectedMinion();
+      const target = sel ?? nearestIdle(sim, bench.x, bench.y);
+      if (target === null || !dispatchDeliver(sim, target, bench.id)) {
+        pushToast(sim, 'Nobody is free to deliver it.');
+      }
       return;
     }
     case 'hatch': {
-      dispatch(sim.layout.hatch.stand.x, sim.layout.hatch.stand.y, 'boss window');
+      const ready = sim.benches.find((b) => b.gadget !== null);
+      if (ready === undefined) {
+        if (selectedMinion() !== null) pushToast(sim, 'The boss wants a finished gadget.');
+        return;
+      }
+      const sel = selectedMinion();
+      const target = sel ?? nearestIdle(sim, sim.layout.hatch.x, sim.layout.hatch.y);
+      if (target === null || !dispatchDeliver(sim, target, ready.id)) {
+        pushToast(sim, 'Nobody is free to deliver it.');
+      }
       return;
     }
     case 'floor': {
       // Floor tap with a selection = move there (how you rescue a minion
       // loitering on the belt); with no selection it just deselects.
       const sel = selectedMinion();
-      if (sel !== null) {
+      if (sel !== null && isSelectable(sel)) {
         commandWalk(sim, sel, { x, y }, { kind: 'wander', to: { x, y } });
-      } else {
+      } else if (sel === null) {
         select(null);
       }
       return;
@@ -305,7 +362,15 @@ function frame(now: number): void {
     }
     if (steps === 5) acc = 0;
     drawFrame(ctx, sim, view, view.cssW, view.cssH);
-    drawToasts(ctx, sim, view, view.cssW, view.cssH);
+    drawToasts(
+      ctx,
+      sim,
+      view,
+      view.cssW,
+      view.cssH,
+      sim.layout.preset === 'portrait' ? 116 : 0,
+    );
+    updateUI(sim);
   } catch (err) {
     (window as unknown as { lastFrameError?: string }).lastFrameError =
       err instanceof Error ? err.stack : String(err);
@@ -329,6 +394,10 @@ requestAnimationFrame(frame);
     return {
       time: sim.time,
       preset: sim.layout.preset,
+      score: sim.score,
+      streak: sim.streak,
+      deliveries: sim.deliveries,
+      orders: sim.orders.map((o) => ({ id: o.id, gadget: o.recipe.id, state: o.state, patience: Math.round(o.patience) })),
       lastFrameError: (window as unknown as { lastFrameError?: string }).lastFrameError ?? null,
       minions: sim.minions.map((m) => ({
         name: m.def.name,
@@ -336,6 +405,8 @@ requestAnimationFrame(frame);
         x: Math.round(m.x),
         y: Math.round(m.y),
         selected: m.selected,
+        carryingPart: m.carryingPart,
+        carryingGadget: m.carryingGadget?.recipe.name ?? null,
       })),
     };
   },

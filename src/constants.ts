@@ -1,6 +1,6 @@
 // Palette, world presets, minion + part definitions, tunables.
 
-import type { MinionDef, PartId, Vec } from './types';
+import type { MinionDef, PartId, Recipe, Vec } from './types';
 
 export const WORLD = {
   landscape: { w: 960, h: 600 },
@@ -25,6 +25,13 @@ export const MILL_MAX = 8;
 /** Chance a wander pick lands off the belt (belt loitering is the hazard). */
 export const MILL_SAFE_BIAS = 0.72;
 export const BUNDLE_MAX = 6;
+export const ASSEMBLE_TIME = 3.0;
+export const PICKUP_TIME = 0.4;
+export const ORDER_LEAVE_TIME = 0.9;
+/** R2 baselines; the endless ramp (round 3) scales these. */
+export const SPAWN_INTERVAL = 10;
+export const PATIENCE_BASE = 40;
+export const MAX_ORDERS = 3;
 
 export const PALETTE = {
   pageBg: '#171b24',
@@ -98,6 +105,21 @@ export const MINION_DEFS: MinionDef[] = [
   { id: 'stuart', name: 'Stuart', scale: 1.0, eyes: 1, hair: 'side' },
   { id: 'bob', name: 'Bob', scale: 0.86, eyes: 2, pupils: ['#6b4a2b', '#3f9e4d'], hair: 'tuft' },
   { id: 'dave', name: 'Dave', scale: 1.06, eyes: 2, hair: 'buzz' },
+];
+
+export const RECIPES: Recipe[] = [
+  // Tier 1 — Gru's early junk, two parts each.
+  { id: 'laser', name: 'Laser Pointer', tier: 1, parts: ['lens', 'battery'] },
+  { id: 'taser', name: 'Taser', tier: 1, parts: ['coil', 'battery'] },
+  { id: 'sprayer', name: 'Sprayer', tier: 1, parts: ['tank', 'nozzle'] },
+  // Tier 2 — the classics, three parts.
+  { id: 'shrink', name: 'Shrink Ray', tier: 2, parts: ['lens', 'coil', 'battery'] },
+  { id: 'freeze', name: 'Freeze Ray', tier: 2, parts: ['tank', 'coil', 'nozzle'] },
+  { id: 'rocket', name: 'Model Rocket', tier: 2, parts: ['tank', 'fin', 'battery'] },
+  { id: 'px41', name: 'PX-41', tier: 2, parts: ['vial', 'nozzle', 'battery'] },
+  // Tier 3 — rush orders, four parts.
+  { id: 'shark', name: 'Sharkrocket', tier: 3, parts: ['gear', 'tank', 'fin', 'nozzle'] },
+  { id: 'magnet', name: 'Mega Magnet', tier: 3, parts: ['coil', 'gear', 'battery', 'lens'] },
 ];
 
 export const BABBLES = [
