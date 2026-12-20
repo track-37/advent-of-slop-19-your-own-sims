@@ -3,9 +3,9 @@
 import {
   ASSEMBLE_TIME,
   BUNDLE_MAX,
-  MAX_ORDERS,
   ORDER_LEAVE_TIME,
   PATIENCE_BASE,
+  RAMP,
   RECIPES,
   SPAWN_INTERVAL,
 } from './constants';
@@ -39,17 +39,39 @@ export function orderNeedingPart(sim: Sim, part: PartId): Order | null {
   return best;
 }
 
+/** Difficulty: minutes survived plus a nudge per delivered gadget. */
+export function difficulty(sim: Sim): number {
+  return sim.time / 60 + sim.deliveries * 0.15;
+}
+
+export function maxOrders(sim: Sim): number {
+  return Math.min(RAMP.ordersMax, 2 + Math.floor(difficulty(sim) / RAMP.ordersPer2Min));
+}
+
+export function spawnInterval(sim: Sim): number {
+  return Math.max(RAMP.spawnMin, SPAWN_INTERVAL - RAMP.spawnPerMin * difficulty(sim));
+}
+
+export function patienceFor(sim: Sim): number {
+  return Math.max(RAMP.patienceMin, PATIENCE_BASE - RAMP.patiencePerMin * difficulty(sim));
+}
+
+export function recipeTier(sim: Sim): 1 | 2 | 3 {
+  return sim.deliveries >= 12 ? 3 : sim.deliveries >= 6 ? 2 : 1;
+}
+
 export function spawnOrder(sim: Sim): void {
   const active = sim.orders.filter((o) => o.state === 'active' || o.state === 'assembled').length;
-  if (active >= MAX_ORDERS) return;
-  const tier = sim.deliveries >= 12 ? 3 : sim.deliveries >= 6 ? 2 : 1;
+  if (active >= maxOrders(sim)) return;
+  const tier = recipeTier(sim);
   const pool = RECIPES.filter((r) => r.tier === tier);
   const recipe = pool[Math.floor(Math.random() * pool.length)] ?? RECIPES[0]!;
+  const patience = patienceFor(sim);
   sim.orders.push({
     id: sim.nextOrderId++,
     recipe,
-    patience: PATIENCE_BASE,
-    patienceMax: PATIENCE_BASE,
+    patience,
+    patienceMax: patience,
     state: 'active',
     leavingT: 0,
   });
@@ -71,7 +93,18 @@ export function updateOrders(sim: Sim, dt: number): void {
   sim.spawnT -= dt;
   if (sim.spawnT <= 0) {
     spawnOrder(sim);
-    sim.spawnT = SPAWN_INTERVAL;
+    sim.spawnT = spawnInterval(sim);
+  }
+
+  const tier = recipeTier(sim);
+  if (tier !== sim.lastTier) {
+    sim.lastTier = tier;
+    pushToast(
+      sim,
+      tier === 2
+        ? 'Shift up: three-part orders roll in.'
+        : 'Shift up: four-part rush orders. No pressure.',
+    );
   }
 }
 
@@ -97,6 +130,12 @@ export function expireOrder(sim: Sim, o: Order): void {
       m.command = null;
       sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
     }
+  }
+  sim.hearts -= 1;
+  sim.gruFlashT = 1.2;
+  if (sim.hearts <= 0) {
+    sim.hearts = 0;
+    sim.phase = 'over';
   }
   pushToast(sim, `Order expired: ${o.recipe.name}. Gru is not amused.`);
 }
@@ -335,6 +374,10 @@ export function onDeliverDone(sim: Sim, m: Minion): void {
   order.leavingT = 0;
   sim.streak += 1;
   sim.deliveries += 1;
+  if (sim.deliveries % 5 === 0 && sim.hearts < 3) {
+    sim.hearts += 1;
+    pushToast(sim, 'Gru forgives one order. Patience heart restored.');
+  }
   const mult = Math.min(3, 1 + sim.streak * 0.1);
   const speedBonus = Math.round((order.patience / order.patienceMax) * 50);
   const points = Math.round((100 + speedBonus) * mult);

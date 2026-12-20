@@ -928,12 +928,13 @@ function drawMonitorWall(ctx: CanvasRenderingContext2D, sim: Sim, t: number): vo
     drawScreen(ctx, 360, 10, 240, 54, () => drawGru(ctx, 480, 37, 1, t, sim));
     drawScreen(ctx, 660, 12, 140, 50, () => {
       text(ctx, "GRU'S PATIENCE", 730, 24, 8.5, P.textDim, 700);
-      for (let i = 0; i < 3; i++) drawHeart(ctx, 700 + i * 30, 42, 8, false);
+      for (let i = 0; i < 3; i++) drawHeart(ctx, 700 + i * 30, 42, 8, i < sim.hearts);
     });
   } else {
     drawScreen(ctx, 24, 14, 150, 56, () => {
-      text(ctx, 'SCORE', 99, 26, 9, P.textDim, 700);
-      text(ctx, `${sim.score}`, 99, 44, 15, P.caution, 800);
+      text(ctx, 'SCORE', 99, 24, 9, P.textDim, 700);
+      text(ctx, `${sim.score}`, 99, 40, 15, P.caution, 800);
+      for (let i = 0; i < 3; i++) drawHeart(ctx, 81 + i * 18, 58, 5.5, i < sim.hearts);
     });
     drawScreen(ctx, 190, 12, 290, 60, () => drawGru(ctx, 300, 42, 1.05, t, sim));
   }
@@ -1011,11 +1012,29 @@ function drawGru(
   t: number,
   sim: Sim,
 ): void {
-  void sim;
+  const flash = sim.gruFlashT > 0;
+  const angry = flash || sim.hearts <= 1;
+  const warn = !angry && sim.hearts === 2;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(s, s);
   const bob = Math.sin(t * 1.3) * 1.2;
+  // Mood tint over the whole screen.
+  if (angry) {
+    ctx.fillStyle = 'rgba(229,72,77,0.12)';
+    ctx.fillRect(-70, -45, 140, 90);
+  } else if (warn) {
+    ctx.fillStyle = 'rgba(245,165,36,0.08)';
+    ctx.fillRect(-70, -45, 140, 90);
+  }
+  // Steam puffs when furious.
+  if (angry) {
+    ctx.fillStyle = `rgba(232,237,245,${0.35 + Math.sin(t * 7) * 0.2})`;
+    ellipse(ctx, -26, -16 + bob, 4.5, 3.5);
+    ctx.fill();
+    ellipse(ctx, 26, -16 + bob, 4.5, 3.5);
+    ctx.fill();
+  }
   // Shoulders / coat.
   ctx.fillStyle = '#3a4356';
   ctx.beginPath();
@@ -1048,10 +1067,22 @@ function drawGru(
   ctx.strokeStyle = '#4a3826';
   ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.moveTo(-10, -14 + bob);
-  ctx.lineTo(-2.5, -13 + bob);
-  ctx.moveTo(10, -14 + bob);
-  ctx.lineTo(2.5, -13 + bob);
+  if (angry) {
+    ctx.moveTo(-10, -11.5 + bob);
+    ctx.lineTo(-2.5, -17 + bob);
+    ctx.moveTo(10, -11.5 + bob);
+    ctx.lineTo(2.5, -17 + bob);
+  } else if (warn) {
+    ctx.moveTo(-10, -14 + bob);
+    ctx.lineTo(-2.5, -16.5 + bob);
+    ctx.moveTo(10, -14 + bob);
+    ctx.lineTo(2.5, -16.5 + bob);
+  } else {
+    ctx.moveTo(-10, -14 + bob);
+    ctx.lineTo(-2.5, -13 + bob);
+    ctx.moveTo(10, -14 + bob);
+    ctx.lineTo(2.5, -13 + bob);
+  }
   ctx.stroke();
   // The nose: long, pointed, downhill.
   ctx.fillStyle = '#dba773';
@@ -1064,11 +1095,18 @@ function drawGru(
   ctx.strokeStyle = 'rgba(120,80,50,0.55)';
   ctx.lineWidth = 1.2;
   ctx.stroke();
-  // Mouth: flat, grumpy.
+  // Mouth: flat, grumpy — or open, when it's really bad.
   ctx.beginPath();
-  ctx.moveTo(-5, 15 + bob);
-  ctx.quadraticCurveTo(0, 13.4 + bob, 5, 15 + bob);
-  ctx.stroke();
+  if (angry) {
+    ctx.fillStyle = '#5b3a2e';
+    ellipse(ctx, 0, 15.5 + bob, 4.5, 3.6);
+    ctx.fill();
+  } else {
+    const spread = warn ? 7 : 5;
+    ctx.moveTo(-spread, 15 + bob);
+    ctx.quadraticCurveTo(0, (warn ? 12.4 : 13.4) + bob, spread, 15 + bob);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 

@@ -238,7 +238,7 @@ export interface View {
 }
 
 export interface Sim {
-  phase: 'play';
+  phase: 'play' | 'paused' | 'over';
   time: number;
   layout: Layout;
   minions: Minion[];
@@ -256,6 +256,14 @@ export interface Sim {
   score: number;
   streak: number;
   deliveries: number;
+  /** Gru's patience hearts; zero fires the crew. */
+  hearts: number;
+  /** Flash timer on the monitor wall after an expiry. */
+  gruFlashT: number;
+  /** Tier last announced with a shift banner. */
+  lastTier: number;
+  /** Best score this browser has ever seen. */
+  best: number;
   spawnT: number;
   nextOrderId: number;
   nextItemId: number;

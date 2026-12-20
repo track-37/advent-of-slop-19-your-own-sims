@@ -17,13 +17,46 @@ interface CardRef {
 
 let simRef: Sim | null = null;
 let container: HTMLElement | null = null;
+let overlay: HTMLElement | null = null;
+let overlayPanel: HTMLElement | null = null;
+let pauseBtn: HTMLButtonElement | null = null;
 const cards = new Map<number, CardRef>();
 
-export function initUI(sim: Sim): void {
+export interface UIHandlers {
+  onPauseToggle: () => void;
+  onRestart: () => void;
+}
+
+export function initUI(sim: Sim, handlers: UIHandlers): void {
   simRef = sim;
-  container = document.createElement('div');
-  container.id = 'orders';
-  document.body.appendChild(container);
+  if (container === null) {
+    container = document.createElement('div');
+    container.id = 'orders';
+    document.body.appendChild(container);
+  } else {
+    container.innerHTML = '';
+  }
+  cards.clear();
+  if (overlay === null) {
+    overlay = document.createElement('div');
+    overlay.id = 'overlay';
+    overlayPanel = document.createElement('div');
+    overlayPanel.className = 'panel';
+    overlayPanel.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      if (target.dataset.action === 'restart') handlers.onRestart();
+      if (target.dataset.action === 'resume') handlers.onPauseToggle();
+    });
+    overlay.appendChild(overlayPanel);
+    document.body.appendChild(overlay);
+  }
+  if (pauseBtn === null) {
+    pauseBtn = document.createElement('button');
+    pauseBtn.id = 'pauseBtn';
+    pauseBtn.type = 'button';
+    document.body.appendChild(pauseBtn);
+    pauseBtn.addEventListener('click', () => handlers.onPauseToggle());
+  }
 }
 
 function createCard(o: Order): CardRef {
@@ -139,5 +172,53 @@ export function updateUI(sim: Sim): void {
       card.el.remove();
       cards.delete(id);
     }
+  }
+
+  updatePhaseChrome(sim);
+}
+
+let overlayKey = '';
+
+function updatePhaseChrome(sim: Sim): void {
+  if (overlay === null || overlayPanel === null || pauseBtn === null) return;
+  if (sim.phase === 'over') {
+    const mins = Math.floor(sim.time / 60);
+    const secs = Math.floor(sim.time % 60);
+    const key = `over:${sim.score}:${sim.best}:${sim.deliveries}:${mins}:${secs}`;
+    if (key !== overlayKey) {
+      overlayKey = key;
+      overlayPanel.innerHTML = `
+        <h1>GRU HAS FIRED THE CREW</h1>
+        <p class="sub">Three expired orders. The conveyor wins this shift.</p>
+        <div class="stats">
+          <div><span>${sim.score}</span>score</div>
+          <div><span>${sim.best}</span>best</div>
+          <div><span>${sim.deliveries}</span>gadgets</div>
+          <div><span>${mins}:${String(secs).padStart(2, '0')}</span>shift</div>
+        </div>
+        <button type="button" data-action="restart">CLOCK BACK IN</button>`;
+    }
+    pauseBtn.style.display = 'none';
+    overlay.style.display = 'flex';
+  } else if (sim.phase === 'paused') {
+    const key = 'paused';
+    if (key !== overlayKey) {
+      overlayKey = key;
+      overlayPanel.innerHTML = `
+        <h1>SHIFT PAUSED</h1>
+        <p class="sub">The belt waits for no minion.</p>
+        <button type="button" data-action="resume">RESUME</button>`;
+    }
+    pauseBtn.style.display = 'block';
+    pauseBtn.textContent = 'RESUME';
+    overlay.style.display = 'flex';
+  } else {
+    if (overlayKey !== 'play') {
+      overlayKey = 'play';
+      overlayPanel.innerHTML = '';
+    }
+    pauseBtn.style.display = 'block';
+    pauseBtn.textContent = 'PAUSE';
+    overlay.style.display = 'none';
   }
 }

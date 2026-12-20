@@ -3,6 +3,7 @@
 import { buildLayout, pickPreset, pointInRect } from './factory';
 import { commandWalk, createMinions, isSelectable, nearestIdle, pushToast, updateMinion } from './minions';
 import {
+  difficulty,
   dispatchDeliver,
   dispatchFetch,
   dispatchPickup,
@@ -12,6 +13,7 @@ import {
 import { findPath } from './path';
 import { drawFrame, drawToasts } from './render';
 import type { Layout, Minion, Sim, View } from './types';
+import { BEST_KEY, RAMP } from './constants';
 import './style.css';
 import { initUI, updateUI } from './ui';
 
@@ -44,6 +46,10 @@ function makeSim(layout: Layout): Sim {
     score: 0,
     streak: 0,
     deliveries: 0,
+    hearts: 3,
+    gruFlashT: 0,
+    lastTier: 1,
+    best: loadBest(),
     spawnT: 2.5,
     nextOrderId: 1,
     nextItemId: 1,
@@ -53,9 +59,30 @@ function makeSim(layout: Layout): Sim {
   };
 }
 
+function loadBest(): number {
+  try {
+    const raw = window.localStorage.getItem(BEST_KEY);
+    const n = raw === null ? 0 : Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
 const initialPreset = pickPreset(window.innerWidth, window.innerHeight);
-const sim: Sim = makeSim(buildLayout(initialPreset));
-initUI(sim);
+let sim: Sim = makeSim(buildLayout(initialPreset));
+
+const uiHandlers = {
+  onPauseToggle: (): void => {
+    if (sim.phase === 'play') sim.phase = 'paused';
+    else if (sim.phase === 'paused') sim.phase = 'play';
+  },
+  onRestart: (): void => {
+    sim = makeSim(buildLayout(pickPreset(view.cssW, view.cssH)));
+    initUI(sim, uiHandlers);
+  },
+};
+initUI(sim, uiHandlers);
 
 function resize(): void {
   const cssW = Math.max(1, canvas.clientWidth);
@@ -109,6 +136,9 @@ resize();
 function updateSim(dt: number): void {
   sim.time += dt;
   sim.beltT += dt;
+  sim.gruFlashT = Math.max(0, sim.gruFlashT - dt);
+  sim.layout.belt.speed =
+    40 * Math.min(RAMP.beltMaxMult, 1 + RAMP.beltPerMin * difficulty(sim));
   updateOrders(sim, dt);
   updateBenches(sim, dt);
   for (const m of sim.minions) updateMinion(sim, m, dt);
@@ -338,8 +368,31 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') select(null);
+  if (e.key === 'Escape') {
+    if (sim.selected !== null) select(null);
+    else if (sim.phase === 'play') sim.phase = 'paused';
+    else if (sim.phase === 'paused') sim.phase = 'play';
+  }
 });
+
+// Auto-pause when the tab or window loses focus.
+window.addEventListener('blur', () => {
+  if (sim.phase === 'play') sim.phase = 'paused';
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && sim.phase === 'play') sim.phase = 'paused';
+});
+
+function saveBest(): void {
+  if (sim.score > sim.best) {
+    sim.best = sim.score;
+    try {
+      window.localStorage.setItem(BEST_KEY, String(sim.best));
+    } catch {
+      /* private mode: best stays in-memory */
+    }
+  }
+}
 
 /* ---------- loop ---------- */
 
@@ -353,14 +406,21 @@ function frame(now: number): void {
     let dt = (now - last) / 1000;
     last = now;
     if (dt > 0.05) dt = 0.05;
-    acc += dt;
-    let steps = 0;
-    while (acc >= STEP && steps < 5) {
-      updateSim(STEP);
-      acc -= STEP;
-      steps++;
+    if (sim.phase !== 'play') {
+      acc = 0;
+    } else {
+      acc += dt;
+      let steps = 0;
+      while (acc >= STEP && steps < 5) {
+        updateSim(STEP);
+        acc -= STEP;
+        steps++;
+      }
+      if (steps === 5) acc = 0;
+      // updateSim may have ended the run; the box defeats the stale narrowing.
+      const phaseBox: { phase: Sim['phase'] } = sim;
+      if (phaseBox.phase === 'over') saveBest();
     }
-    if (steps === 5) acc = 0;
     drawFrame(ctx, sim, view, view.cssW, view.cssH);
     drawToasts(
       ctx,
@@ -394,9 +454,13 @@ requestAnimationFrame(frame);
     return {
       time: sim.time,
       preset: sim.layout.preset,
+      phase: sim.phase,
       score: sim.score,
+      best: sim.best,
+      hearts: sim.hearts,
       streak: sim.streak,
       deliveries: sim.deliveries,
+      beltSpeed: Math.round(sim.layout.belt.speed),
       orders: sim.orders.map((o) => ({ id: o.id, gadget: o.recipe.id, state: o.state, patience: Math.round(o.patience) })),
       lastFrameError: (window as unknown as { lastFrameError?: string }).lastFrameError ?? null,
       minions: sim.minions.map((m) => ({

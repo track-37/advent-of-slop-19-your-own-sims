@@ -32,6 +32,18 @@ export const ORDER_LEAVE_TIME = 0.9;
 export const SPAWN_INTERVAL = 10;
 export const PATIENCE_BASE = 40;
 export const MAX_ORDERS = 3;
+/** Difficulty ramp: D = minutes survived + deliveries * 0.15. */
+export const RAMP = {
+  spawnPerMin: 0.8,
+  spawnMin: 4.5,
+  patiencePerMin: 2.5,
+  patienceMin: 18,
+  ordersPer2Min: 2,
+  ordersMax: 4,
+  beltPerMin: 0.06,
+  beltMaxMult: 1.5,
+} as const;
+export const BEST_KEY = 'minion-shift-best';
 
 export const PALETTE = {
   pageBg: '#171b24',
