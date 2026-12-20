@@ -143,12 +143,16 @@ function resize(): void {
     sim.selected = null;
     pushToast(sim, 'Factory re-tooled for the new shift angle!');
   }
-  // Landscape keeps a right-hand column free for the DOM order cards.
+  // Landscape keeps a right-hand column free for the DOM order cards and a
+  // top strip free for the pause/sound buttons.
   const cardInset = sim.layout.preset === 'landscape' && cssW >= 900 ? 168 : 0;
+  const topInset = sim.layout.preset === 'landscape' ? 46 : 0;
+  const bottomInset = sim.layout.preset === 'landscape' && cssW < 900 ? 96 : 0;
   const availW = cssW - cardInset;
-  view.scale = Math.min(availW / sim.layout.w, cssH / sim.layout.h);
+  const availH = cssH - topInset - bottomInset;
+  view.scale = Math.min(availW / sim.layout.w, availH / sim.layout.h);
   view.offsetX = (availW - sim.layout.w * view.scale) / 2;
-  view.offsetY = (cssH - sim.layout.h * view.scale) / 2;
+  view.offsetY = topInset + (availH - sim.layout.h * view.scale) / 2;
 }
 
 const ro = new ResizeObserver(() => resize());
