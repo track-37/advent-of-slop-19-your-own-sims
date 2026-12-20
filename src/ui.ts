@@ -3,6 +3,7 @@
 import { nearestIdle, pushToast } from './minions';
 import { benchFront, dispatchDeliver } from './orders';
 import { gadgetIconDataURL, iconDataURL } from './render';
+import { isMuted } from './audio';
 import type { Order, Sim } from './types';
 
 const RING_C = 2 * Math.PI * 15.5;
@@ -20,11 +21,15 @@ let container: HTMLElement | null = null;
 let overlay: HTMLElement | null = null;
 let overlayPanel: HTMLElement | null = null;
 let pauseBtn: HTMLButtonElement | null = null;
+let muteBtn: HTMLButtonElement | null = null;
+let tut: HTMLElement | null = null;
 const cards = new Map<number, CardRef>();
 
 export interface UIHandlers {
   onPauseToggle: () => void;
   onRestart: () => void;
+  onMuteToggle: () => void;
+  onTutorialDone: () => void;
 }
 
 export function initUI(sim: Sim, handlers: UIHandlers): void {
@@ -57,6 +62,43 @@ export function initUI(sim: Sim, handlers: UIHandlers): void {
     document.body.appendChild(pauseBtn);
     pauseBtn.addEventListener('click', () => handlers.onPauseToggle());
   }
+  if (muteBtn === null) {
+    muteBtn = document.createElement('button');
+    muteBtn.id = 'muteBtn';
+    muteBtn.type = 'button';
+    document.body.appendChild(muteBtn);
+    muteBtn.addEventListener('click', () => handlers.onMuteToggle());
+  }
+  if (tut === null) {
+    tut = document.createElement('div');
+    tut.id = 'tut';
+    const panel = document.createElement('div');
+    panel.className = 'panel';
+    panel.innerHTML = `
+      <h1>MINION SHIFT</h1>
+      <p class="sub">Gru's factory needs minions. You need a plan.</p>
+      <ul>
+        <li><b>Tap a minion</b> — the green plumbob marks your pick.</li>
+        <li><b>Tap a crate</b> — it fetches the part the hungriest order needs. With nobody selected, the nearest idle minion goes.</li>
+        <li><b>Tap the glowing gadget</b> (or its card) to send it to the boss window before the ring empties.</li>
+        <li><b>The belt eats loiterers.</b> Keep the crew moving — or go and fetch them.</li>
+      </ul>
+      <button type="button" data-action="tut">CLOCK IN</button>`;
+    panel.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      if (target.dataset.action === 'tut') handlers.onTutorialDone();
+    });
+    tut.appendChild(panel);
+    document.body.appendChild(tut);
+  }
+}
+
+export function setTutorialVisible(v: boolean): void {
+  if (tut !== null) tut.style.display = v ? 'flex' : 'none';
+}
+
+export function setMuteLabel(): void {
+  if (muteBtn !== null) muteBtn.textContent = isMuted() ? 'SOUND: OFF' : 'SOUND: ON';
 }
 
 function createCard(o: Order): CardRef {

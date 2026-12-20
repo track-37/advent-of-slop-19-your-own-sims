@@ -1,7 +1,7 @@
 // All vector rendering: factory floor, monitor wall, belt + press, stations, minions, effects.
 
 import { PART_COLORS, PART_NAMES, PALETTE as P } from './constants';
-import type { Bench, BoxSpot, Minion, PartId, Sim, View } from './types';
+import type { Bench, BoxSpot, Minion, PartId, Sim, Vec, View } from './types';
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 
@@ -601,6 +601,93 @@ function drawFloor(ctx: CanvasRenderingContext2D, sim: Sim): void {
   rr(ctx, sign.x - 13, sign.y - 10, 26, 20, 4);
   ctx.stroke();
   text(ctx, '!', sign.x, sign.y + 1, 15, P.cautionDark, 800);
+
+  // Painted walk lane from the break room toward the benches.
+  const lane: Vec[] =
+    L.preset === 'landscape'
+      ? [
+          { x: 170, y: 476 },
+          { x: 320, y: 396 },
+        ]
+      : [
+          { x: 150, y: 700 },
+          { x: 225, y: 548 },
+        ];
+  drawLane(ctx, lane[0]!, lane[1]!);
+
+  // Wall pipes down the side walls.
+  ctx.fillStyle = P.steelDark;
+  const pipeY0 = L.monitorH + 10;
+  const pipeY1 = L.floor.y + L.floor.h - 14;
+  ctx.fillRect(5, pipeY0, 6, pipeY1 - pipeY0);
+  ctx.fillRect(L.w - 11, pipeY0, 6, pipeY1 - pipeY0);
+  ctx.fillStyle = P.steel;
+  for (let y = pipeY0 + 30; y < pipeY1 - 20; y += 90) {
+    ctx.fillRect(3.5, y, 9, 5);
+    ctx.fillRect(L.w - 12.5, y, 9, 5);
+  }
+
+  // Pallet load in the quiet corner (flat floor art, minions walk over).
+  const pallet = L.preset === 'landscape' ? { x: 768, y: 222 } : { x: 498, y: 542 };
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = P.crateDark;
+  rr(ctx, pallet.x, pallet.y, 44, 32, 3);
+  ctx.fill();
+  ctx.fillStyle = P.crate;
+  rr(ctx, pallet.x + 3, pallet.y + 3, 18, 14, 2);
+  ctx.fill();
+  rr(ctx, pallet.x + 23, pallet.y + 3, 18, 14, 2);
+  ctx.fill();
+  ctx.fillStyle = P.crateLight;
+  rr(ctx, pallet.x + 12, pallet.y + 19, 20, 10, 2);
+  ctx.fill();
+  ctx.strokeStyle = P.crateDark;
+  ctx.lineWidth = 1.4;
+  rr(ctx, pallet.x + 12, pallet.y + 19, 20, 10, 2);
+  ctx.stroke();
+  ctx.fillStyle = P.steelDark;
+  ctx.beginPath();
+  ctx.arc(pallet.x + 54, pallet.y + 26, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = P.steel;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(pallet.x + 54, pallet.y + 26, 9, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(pallet.x + 46, pallet.y + 23);
+  ctx.lineTo(pallet.x + 62, pallet.y + 23);
+  ctx.moveTo(pallet.x + 46, pallet.y + 29);
+  ctx.lineTo(pallet.x + 62, pallet.y + 29);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawLane(ctx: CanvasRenderingContext2D, a: Vec, b: Vec): void {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  const ux = dx / len;
+  const uy = dy / len;
+  ctx.save();
+  ctx.globalAlpha = 0.16;
+  ctx.strokeStyle = '#dfe6ef';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([10, 8]);
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x - ux * 12, b.y - uy * 12);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(b.x, b.y);
+  ctx.lineTo(b.x - ux * 12 - uy * 6, b.y - uy * 12 + ux * 6);
+  ctx.lineTo(b.x - ux * 12 + uy * 6, b.y - uy * 12 - ux * 6);
+  ctx.closePath();
+  ctx.fillStyle = '#dfe6ef';
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawDockProps(ctx: CanvasRenderingContext2D, sim: Sim): void {

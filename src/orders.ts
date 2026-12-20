@@ -10,6 +10,7 @@ import {
   SPAWN_INTERVAL,
 } from './constants';
 import { findPath, nearestFree } from './path';
+import { sfx } from './audio';
 import { pushToast } from './minions';
 import type { DropItem, Minion, Order, PartId, Sim, Vec } from './types';
 
@@ -75,6 +76,7 @@ export function spawnOrder(sim: Sim): void {
     state: 'active',
     leavingT: 0,
   });
+  sfx.order();
 }
 
 export function updateOrders(sim: Sim, dt: number): void {
@@ -133,6 +135,8 @@ export function expireOrder(sim: Sim, o: Order): void {
   }
   sim.hearts -= 1;
   sim.gruFlashT = 1.2;
+  sfx.expire();
+  sfx.grumble();
   if (sim.hearts <= 0) {
     sim.hearts = 0;
     sim.phase = 'over';
@@ -333,6 +337,7 @@ export function onAssembleDone(sim: Sim, bId: number): void {
     });
   }
   sim.poofs.push({ x, y: y - 4, t: 0, life: 0.4, r: 16 });
+  sfx.clank();
 }
 
 /** Part handed over at the bench: buffer it, bounce it, or feed assembly. */
@@ -374,8 +379,10 @@ export function onDeliverDone(sim: Sim, m: Minion): void {
   order.leavingT = 0;
   sim.streak += 1;
   sim.deliveries += 1;
+  sfx.serve();
   if (sim.deliveries % 5 === 0 && sim.hearts < 3) {
     sim.hearts += 1;
+    sfx.heart();
     pushToast(sim, 'Gru forgives one order. Patience heart restored.');
   }
   const mult = Math.min(3, 1 + sim.streak * 0.1);
@@ -410,6 +417,7 @@ export function loseCargo(sim: Sim, m: Minion): void {
     m.carryingGadget = null;
     const order = sim.orders.find((o) => o.id === g.orderId);
     if (order !== undefined && order.state === 'assembled') order.state = 'active';
+    sfx.whoosh();
     pushToast(sim, `The ${g.recipe.name} went into the press. Order back on the board.`);
     sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
   }

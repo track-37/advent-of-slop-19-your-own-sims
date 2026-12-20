@@ -1,6 +1,7 @@
 // Minion Shift — bootstrap, fixed-step loop, pointer routing, debug hooks.
 
 import { buildLayout, pickPreset, pointInRect } from './factory';
+import { initAudio, isMuted, setMuted, sfx } from './audio';
 import { commandWalk, createMinions, isSelectable, nearestIdle, pushToast, updateMinion } from './minions';
 import {
   difficulty,
@@ -15,7 +16,17 @@ import { drawFrame, drawToasts } from './render';
 import type { Layout, Minion, Sim, View } from './types';
 import { BEST_KEY, RAMP } from './constants';
 import './style.css';
-import { initUI, updateUI } from './ui';
+import { initUI, setMuteLabel, setTutorialVisible, updateUI } from './ui';
+
+const TUT_KEY = 'minion-shift-tut';
+
+function loadTut(): boolean {
+  try {
+    return window.localStorage.getItem(TUT_KEY) === null;
+  } catch {
+    return true;
+  }
+}
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -81,8 +92,22 @@ const uiHandlers = {
     sim = makeSim(buildLayout(pickPreset(view.cssW, view.cssH)));
     initUI(sim, uiHandlers);
   },
+  onMuteToggle: (): void => {
+    setMuted(!isMuted());
+    setMuteLabel();
+  },
+  onTutorialDone: (): void => {
+    tutPending = false;
+    try {
+      window.localStorage.setItem(TUT_KEY, '1');
+    } catch {
+      /* private mode: tutorial shows again */
+    }
+  },
 };
+let tutPending = loadTut();
 initUI(sim, uiHandlers);
+setMuteLabel();
 
 function resize(): void {
   const cssW = Math.max(1, canvas.clientWidth);
@@ -141,6 +166,9 @@ function updateSim(dt: number): void {
     40 * Math.min(RAMP.beltMaxMult, 1 + RAMP.beltPerMin * difficulty(sim));
   updateOrders(sim, dt);
   updateBenches(sim, dt);
+  for (const b of sim.benches) {
+    if (b.assembling !== null && Math.random() < dt * 5) sfx.ratchet();
+  }
   for (const m of sim.minions) updateMinion(sim, m, dt);
 
   // Soft separation: milling minions must not stack into one blob.
@@ -284,6 +312,7 @@ function handleTap(x: number, y: number): void {
       if (!isSelectable(m)) return; // stunned/pressed: ignore taps
       if (m.selected) select(null);
       else select(m);
+      sfx.select();
       return;
     }
     case 'item': {
@@ -303,7 +332,7 @@ function handleTap(x: number, y: number): void {
           pushToast(sim, `${sel.def.name}'s hands are full.`);
           return;
         }
-        dispatchFetch(sim, sel, box.id);
+        if (dispatchFetch(sim, sel, box.id)) sfx.uiClick();
         return;
       }
       const idle = nearestIdle(sim, x, y);
@@ -311,7 +340,7 @@ function handleTap(x: number, y: number): void {
         pushToast(sim, 'Every minion is mid-job — tap one, then tap a target.');
         return;
       }
-      dispatchFetch(sim, idle, box.id);
+      if (dispatchFetch(sim, idle, box.id)) sfx.uiClick();
       return;
     }
     case 'bench': {
@@ -357,6 +386,7 @@ function handleTap(x: number, y: number): void {
 
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  initAudio();
   const p = toWorld(e.clientX, e.clientY);
   handleTap(p.x, p.y);
 });
@@ -398,6 +428,8 @@ function saveBest(): void {
 
 let last = performance.now();
 let acc = 0;
+let wasOver = false;
+let speedMult = 1;
 const STEP = 1 / 60;
 
 function frame(now: number): void {
@@ -408,19 +440,30 @@ function frame(now: number): void {
     if (dt > 0.05) dt = 0.05;
     if (sim.phase !== 'play') {
       acc = 0;
+    } else if (tutPending) {
+      acc = 0;
     } else {
-      acc += dt;
+      acc += dt * speedMult;
       let steps = 0;
-      while (acc >= STEP && steps < 5) {
+      while (acc >= STEP && steps < 12) {
         updateSim(STEP);
         acc -= STEP;
         steps++;
       }
-      if (steps === 5) acc = 0;
+      if (steps === 12) acc = 0;
       // updateSim may have ended the run; the box defeats the stale narrowing.
       const phaseBox: { phase: Sim['phase'] } = sim;
-      if (phaseBox.phase === 'over') saveBest();
+      if (phaseBox.phase === 'over') {
+        if (!wasOver) {
+          wasOver = true;
+          saveBest();
+          sfx.gameover();
+        }
+      } else {
+        wasOver = false;
+      }
     }
+    setTutorialVisible(tutPending);
     drawFrame(ctx, sim, view, view.cssW, view.cssH);
     drawToasts(
       ctx,
@@ -449,6 +492,9 @@ requestAnimationFrame(frame);
   },
   path(x1: number, y1: number, x2: number, y2: number): unknown {
     return findPath(sim.layout, { x: x1, y: y1 }, { x: x2, y: y2 });
+  },
+  setSpeed(m: number): void {
+    speedMult = m;
   },
   stats(): unknown {
     return {

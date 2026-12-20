@@ -13,6 +13,7 @@ import {
 import { nearestWalkable, onBelt } from './factory';
 import { findPath, wanderTarget } from './path';
 import { benchFront, loseCargo, onDeliverDone, onOfferDone, pickBench } from './orders';
+import { sfx } from './audio';
 import type { Command, Layout, Minion, Sim, Vec } from './types';
 
 export function createMinions(layout: Layout): Minion[] {
@@ -138,6 +139,7 @@ function finishGrab(sim: Sim, m: Minion): void {
   m.carryingPart = box.partId;
   m.carryOrderId = order?.id ?? null;
   m.path = [];
+  sfx.grab();
   headToBench(sim, m, 0);
   if (!tryHeadToBench(sim, m)) m.retryT = 0.5;
 }
@@ -189,6 +191,7 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
         m.babbleT = 1.5;
         m.babbleText = BABBLES[Math.floor(Math.random() * BABBLES.length)] ?? 'Bi-do!';
         m.babbleCd = 6 + Math.random() * 9;
+        sfx.babble(m.def.scale);
       }
       if (m.millT <= 0) {
         const target = wanderTarget(layout, m.anchor, Math.random);
@@ -327,6 +330,7 @@ function startPressed(sim: Sim, m: Minion): void {
   m.path = [];
   m.command = null;
   m.benchId = null;
+  sfx.whoosh();
   if (m.selected) {
     m.selected = false;
     sim.selected = null;
@@ -340,6 +344,8 @@ function startReinstate(sim: Sim, m: Minion): void {
   m.phase = 'reinstate';
   m.pressT = 0.45;
   m.sootT = 7;
+  sfx.clang();
+  sfx.squeak();
   sim.poofs.push({ x: m.homeSpot.x, y: m.homeSpot.y, t: 0, life: 0.5, r: 20 });
   // The Sims death-log joke, transposed to a conveyor.
   const line =
