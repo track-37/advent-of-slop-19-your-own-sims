@@ -320,7 +320,9 @@ function handleTap(x: number, y: number): void {
       const target = sel ?? nearestIdle(sim, x, y);
       if (target === null || !dispatchPickup(sim, target, hit.itemId!)) {
         pushToast(sim, 'Nobody is free to pick that up.');
+        return;
       }
+      select(null);
       return;
     }
     case 'box': {
@@ -332,7 +334,10 @@ function handleTap(x: number, y: number): void {
           pushToast(sim, `${sel.def.name}'s hands are full.`);
           return;
         }
-        if (dispatchFetch(sim, sel, box.id)) sfx.uiClick();
+        if (dispatchFetch(sim, sel, box.id)) {
+          sfx.uiClick();
+          select(null); // the pick is spent; don't leave a sticky selection
+        }
         return;
       }
       const idle = nearestIdle(sim, x, y);
@@ -354,7 +359,9 @@ function handleTap(x: number, y: number): void {
       const target = sel ?? nearestIdle(sim, bench.x, bench.y);
       if (target === null || !dispatchDeliver(sim, target, bench.id)) {
         pushToast(sim, 'Nobody is free to deliver it.');
+        return;
       }
+      select(null);
       return;
     }
     case 'hatch': {
@@ -367,7 +374,9 @@ function handleTap(x: number, y: number): void {
       const target = sel ?? nearestIdle(sim, sim.layout.hatch.x, sim.layout.hatch.y);
       if (target === null || !dispatchDeliver(sim, target, ready.id)) {
         pushToast(sim, 'Nobody is free to deliver it.');
+        return;
       }
+      select(null);
       return;
     }
     case 'floor': {
@@ -376,6 +385,7 @@ function handleTap(x: number, y: number): void {
       const sel = selectedMinion();
       if (sel !== null && isSelectable(sel)) {
         commandWalk(sim, sel, { x, y }, { kind: 'wander', to: { x, y } });
+        select(null);
       } else if (sel === null) {
         select(null);
       }

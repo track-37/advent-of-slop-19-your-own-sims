@@ -24,7 +24,14 @@ export function partsRemaining(sim: Sim, order: Order, part: PartId): number {
   }
   let inFlight = 0;
   for (const m of sim.minions) {
-    if (m.carryOrderId === order.id && m.carryingPart === part) inFlight++;
+    const carrying = m.carryOrderId === order.id && m.carryingPart === part;
+    const heading =
+      m.command !== null &&
+      m.command.kind === 'fetch' &&
+      m.command.orderId === order.id &&
+      m.command.partId === part &&
+      (m.phase === 'walk' || m.phase === 'grab');
+    if (carrying || heading) inFlight++;
   }
   return Math.max(0, needed - buffered - inFlight);
 }
@@ -263,6 +270,18 @@ export function pickBench(sim: Sim, m: Minion): number | null {
 }
 
 export function updateBenches(sim: Sim, dt: number): void {
+  // Sweep parts tagged to orders that no longer exist (expired mid-carry).
+  if (Math.random() < dt * 0.5) {
+    for (const b of sim.benches) {
+      const alive = b.buffer.filter((e) =>
+        sim.orders.some((o) => o.id === e.orderId && o.state === 'active'),
+      );
+      if (alive.length !== b.buffer.length) {
+        b.buffer = alive;
+        sim.poofs.push({ x: benchX(sim, b.id), y: benchY(sim, b.id), t: 0, life: 0.4, r: 14 });
+      }
+    }
+  }
   for (const b of sim.benches) {
     if (b.assembling === null) continue;
     b.assembling.t += dt;
@@ -351,7 +370,7 @@ export function onOfferDone(sim: Sim, m: Minion): void {
   m.phase = 'idle';
   if (part === null || bench === undefined) return;
   const orderGone = orderId !== null && !sim.orders.some((o) => o.id === orderId && o.state === 'active');
-  if (bench.gadget !== null || bench.buffer.length >= BUNDLE_MAX || orderGone) {
+  if (bench.gadget !== null || bench.buffer.length >= BUNDLE_MAX || orderId === null || orderGone) {
     const box = sim.layout.boxes.find((b) => b.partId === part);
     if (box !== undefined) sim.poofs.push({ x: box.x, y: box.y, t: 0, life: 0.4, r: 14 });
     return;

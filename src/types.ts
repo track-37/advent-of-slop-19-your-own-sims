@@ -91,6 +91,8 @@ export interface Minion {
   benchId: number | null;
   /** Retry timer while carrying with no bench available. */
   retryT: number;
+  /** Seconds spent standing on the belt (bracing grace before the drag bites). */
+  beltStand: number;
   /** Grab/offer/deliver timers count down. */
   phaseT: number;
   /** Milling: time until next wander pick. */

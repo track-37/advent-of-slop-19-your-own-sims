@@ -121,8 +121,8 @@ function smooth(layout: Layout, pts: Vec[]): Vec[] {
   return out;
 }
 
-/** Random walkable point near `from`; with prob MILL_SAFE_BIAS, off the belt. */
-export function wanderTarget(layout: Layout, from: Vec, rnd: () => number): Vec | null {
+/** Random walkable point near `from`; with prob `bias`, off the belt. */
+export function wanderTarget(layout: Layout, from: Vec, rnd: () => number, bias = MILL_SAFE_BIAS): Vec | null {
   for (let attempt = 0; attempt < 14; attempt++) {
     const ang = rnd() * Math.PI * 2;
     const rad = 24 + rnd() * (MILL_RADIUS - 24);
@@ -130,7 +130,7 @@ export function wanderTarget(layout: Layout, from: Vec, rnd: () => number): Vec 
     const y = from.y + Math.sin(ang) * rad;
     if (!isWalkablePoint(layout, x, y)) continue;
     const safe = !onBelt(layout, x, y, 6);
-    if (attempt < 10 && safe !== (rnd() < MILL_SAFE_BIAS)) continue;
+    if (attempt < 10 && safe !== (rnd() < bias)) continue;
     return { x, y };
   }
   return null;

@@ -33,6 +33,7 @@ export function createMinions(layout: Layout): Minion[] {
     carryOrderId: null,
     benchId: null,
     retryT: 0,
+    beltStand: 0,
     phaseT: 0,
     millT: 1 + Math.random() * 3,
     anchor: { ...spot },
@@ -171,6 +172,7 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
   const drifting =
     m.phase !== 'pressed' && m.phase !== 'reinstate' && m.phase !== 'stunned' && m.phase !== 'swept';
   if (drifting && onBelt(layout, m.x, m.y)) {
+    m.beltStand += dt;
     m.x += layout.belt.dx * layout.belt.speed * dt;
     m.y += layout.belt.dy * layout.belt.speed * dt;
     if (
@@ -181,10 +183,26 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
       startPressed(sim, m);
       return;
     }
+  } else {
+    m.beltStand = 0;
   }
 
   switch (m.phase) {
     case 'idle': {
+      // Standing on the belt for more than the bracing grace: scramble off
+      // it (a commanded walk or a tap-rescue overrides this sooner).
+      if (m.beltStand > 1.5) {
+        const escape = wanderTarget(layout, m.anchor, Math.random, 0.98);
+        if (escape !== null) {
+          const path = findPath(layout, { x: m.x, y: m.y }, escape);
+          if (path !== null && path.length > 0) {
+            m.path = path;
+            m.command = { kind: 'wander', to: escape };
+            m.phase = 'walk';
+            break;
+          }
+        }
+      }
       m.millT -= dt;
       m.babbleCd -= dt;
       if (m.babbleCd <= 0 && m.babbleT <= 0) {

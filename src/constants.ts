@@ -23,21 +23,21 @@ export const MILL_RADIUS = 80;
 export const MILL_MIN = 3.5;
 export const MILL_MAX = 8;
 /** Chance a wander pick lands off the belt (belt loitering is the hazard). */
-export const MILL_SAFE_BIAS = 0.72;
+export const MILL_SAFE_BIAS = 0.9;
 export const BUNDLE_MAX = 6;
 export const ASSEMBLE_TIME = 3.0;
 export const PICKUP_TIME = 0.4;
 export const ORDER_LEAVE_TIME = 0.9;
 /** R2 baselines; the endless ramp (round 3) scales these. */
-export const SPAWN_INTERVAL = 10;
-export const PATIENCE_BASE = 40;
+export const SPAWN_INTERVAL = 11;
+export const PATIENCE_BASE = 48;
 export const MAX_ORDERS = 3;
 /** Difficulty ramp: D = minutes survived + deliveries * 0.15. */
 export const RAMP = {
-  spawnPerMin: 0.8,
-  spawnMin: 4.5,
-  patiencePerMin: 2.5,
-  patienceMin: 18,
+  spawnPerMin: 0.7,
+  spawnMin: 5,
+  patiencePerMin: 2.2,
+  patienceMin: 22,
   ordersPer2Min: 2,
   ordersMax: 4,
   beltPerMin: 0.06,
