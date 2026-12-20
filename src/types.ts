@@ -1,0 +1,207 @@
+// Shared types for Minion Shift.
+
+export interface Vec {
+  x: number;
+  y: number;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type PartId =
+  | 'lens'
+  | 'coil'
+  | 'battery'
+  | 'tank'
+  | 'nozzle'
+  | 'fin'
+  | 'vial'
+  | 'gear';
+
+export type HairKind = 'combed' | 'side' | 'tuft' | 'buzz';
+
+export interface MinionDef {
+  id: string;
+  name: string;
+  /** Body height scale (Kevin tall … Bob short). */
+  scale: number;
+  eyes: 1 | 2;
+  /** Bob's heterochromia: pupil colors left→right. */
+  pupils?: [string, string];
+  hair: HairKind;
+}
+
+export type MinionPhase =
+  | 'idle' // milling / standing at anchor
+  | 'walk' // following a path (wander or commanded)
+  | 'grab' // at a box, taking a part
+  | 'carry' // walking to a bench with a part
+  | 'offer' // at a bench, handing parts over
+  | 'deliverWalk' // carrying a finished gadget to the hatch
+  | 'deliver' // at the hatch, handing the gadget over
+  | 'pickup' // arriving at a dropped item
+  | 'swept' // riding the belt into the press
+  | 'pressed' // getting stamped (squash animation)
+  | 'reinstate' // popping back at the dock
+  | 'stunned'; // dizzy at the dock, commands auto-resume after
+
+export type CommandKind = 'wander' | 'fetch' | 'toBench' | 'toHatch' | 'toItem';
+
+export interface Command {
+  kind: CommandKind;
+  /** Target box id for fetch. */
+  boxId?: number;
+  partId?: PartId;
+  /** Target bench id for toBench. */
+  benchId?: number;
+  /** Target item id for toItem. */
+  itemId?: number;
+  /** Destination world point (wander). */
+  to?: Vec;
+}
+
+export interface Minion {
+  def: MinionDef;
+  x: number;
+  y: number;
+  /** Facing angle in radians; -PI/2 is up. */
+  facing: number;
+  phase: MinionPhase;
+  /** Walk animation clock, advances while moving. */
+  walkT: number;
+  /** Current path waypoints (world coords), consumed front to back. */
+  path: Vec[];
+  /** Speed multiplier source: carrying heavy gadget is slower. */
+  speed: number;
+  command: Command | null;
+  /** Box this minion is queued/reserved for. */
+  boxId: number | null;
+  /** Item being carried, if any. */
+  carryingPart: PartId | null;
+  carryingGadget: { orderId: number; gadget: string } | null;
+  /** Grab/offer/deliver timers count down. */
+  phaseT: number;
+  /** Milling: time until next wander pick. */
+  millT: number;
+  /** Anchor for milling (where it finished its last job or its dock spot). */
+  anchor: Vec;
+  homeSpot: Vec;
+  /** Babble bubble. */
+  babbleT: number;
+  babbleText: string;
+  babbleCd: number;
+  /** Stun/soot after a press accident. */
+  stunT: number;
+  sootT: number;
+  /** Selected by the player? */
+  selected: boolean;
+  /** Last command auto-resumed after stun (obedience). */
+  resume: Command | null;
+  /** Press animation state. */
+  pressT: number;
+  /** Small per-minion random seed offset for idle variety. */
+  seed: number;
+}
+
+export interface BoxSpot {
+  id: number;
+  partId: PartId;
+  x: number;
+  y: number;
+  /** Unit vector pointing away from the wall the box sits on. */
+  fx: number;
+  fy: number;
+  /** Queue slots in front of the box (front first). */
+  slots: Vec[];
+  /** Minion currently grabbing/heading as queue front. */
+  reservedBy: string | null;
+  /** Queue behind the reservation, front first. */
+  queue: string[];
+}
+
+export interface Bench {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface BeltLayout {
+  /** Belt band rectangle. */
+  band: Rect;
+  /** Direction of travel (unit). */
+  dx: number;
+  dy: number;
+  speed: number;
+  /** Press housing rectangle (obstacle) at the belt's end. */
+  press: Rect;
+  /** X (or y) coordinate where the press mouth is — past this, sweep. */
+  pressMouth: number;
+  horizontal: boolean;
+}
+
+export interface DockLayout {
+  /** Painted plaza rectangle minions mill around. */
+  zone: Rect;
+  spots: Vec[];
+}
+
+export interface Layout {
+  w: number;
+  h: number;
+  preset: 'landscape' | 'portrait';
+  wallInset: number;
+  monitorH: number;
+  /** Walkable floor rect. */
+  floor: Rect;
+  boxes: BoxSpot[];
+  benches: Bench[];
+  belt: BeltLayout;
+  dock: DockLayout;
+  /** Serve point: where a delivering minion stands. */
+  hatch: { x: number; y: number; stand: Vec; rect: Rect };
+  obstacles: Rect[];
+  grid: {
+    cell: number;
+    cols: number;
+    rows: number;
+    blocked: Uint8Array;
+  };
+}
+
+export interface Toast {
+  id: number;
+  text: string;
+  t: number;
+  life: number;
+}
+
+export interface View {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  cssW: number;
+  cssH: number;
+  dpr: number;
+}
+
+export interface Sim {
+  phase: 'play';
+  time: number;
+  layout: Layout;
+  minions: Minion[];
+  selected: string | null;
+  toasts: Toast[];
+  nextToastId: number;
+  /** Belt animation clock. */
+  beltT: number;
+  /** Effects: floating texts, poofs, sparks (R2+). */
+  floaters: { x: number; y: number; text: string; t: number; life: number; color: string }[];
+  poofs: { x: number; y: number; t: number; life: number; r: number }[];
+  sparks: { x: number; y: number; vx: number; vy: number; t: number; life: number; color: string }[];
+}
