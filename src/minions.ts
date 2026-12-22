@@ -37,6 +37,7 @@ export function createMinions(layout: Layout): Minion[] {
     benchId: null,
     retryT: 0,
     lungeT: 0,
+    cryT: 0,
     phaseT: 0,
     homeSpot: { ...spot },
     babbleT: 0,
@@ -64,6 +65,7 @@ export function isSelectable(m: Minion): boolean {
     m.phase === 'offer' ||
     m.phase === 'toBelt' ||
     m.phase === 'placing' ||
+    m.phase === 'stuck' ||
     m.phase === 'pickup'
   );
 }
@@ -197,7 +199,7 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
     if (
       layout.belt.horizontal &&
       m.x >= layout.belt.pressMouth - 10 &&
-      (m.phase === 'walk' || m.phase === 'carry' || m.phase === 'toBelt')
+      (m.phase === 'walk' || m.phase === 'carry' || m.phase === 'toBelt' || m.phase === 'stuck')
     ) {
       startPressed(sim, m);
       return;
@@ -299,6 +301,17 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
     case 'pickup': {
       m.phaseT -= dt;
       if (m.phaseT <= 0) finishPickup(sim, m);
+      break;
+    }
+    case 'stuck': {
+      // Crying for help while the belt carries him toward the compactor.
+      m.cryT -= dt;
+      if (m.cryT <= 0) {
+        m.cryT = 2.5;
+        m.babbleT = 1.4;
+        m.babbleText = 'Help!';
+        sfx.cry();
+      }
       break;
     }
     case 'pressed': {

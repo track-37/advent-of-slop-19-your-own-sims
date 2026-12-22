@@ -31,6 +31,10 @@ export const PATIENCE_BASE = 48;
 export const BRAWL_GRACE = 4;
 export const BLOW_INTERVAL = 1.1;
 export const KO_CHANCE = 0.5;
+/** Belt catch roll when placing a gadget: base, and pushed-in crowd chance. */
+export const CATCH_BASE = 0.1;
+export const CATCH_PUSH = 0.5;
+export const PUSH_RADIUS = 45;
 export const MAX_ORDERS = 3;
 /** Difficulty ramp: D = minutes survived + deliveries * 0.15. */
 export const RAMP = {

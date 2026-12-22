@@ -43,6 +43,7 @@ export type MinionPhase =
   | 'offer' // at a bench, handing parts over
   | 'toBelt' // carrying a finished gadget to its belt drop point
   | 'placing' // putting the gadget onto the belt
+  | 'stuck' // caught by the belt, crying for help, drifting to the press
   | 'pickup' // arriving at a dropped item
   | 'swept' // riding the belt into the press
   | 'pressed' // getting stamped (squash animation)
@@ -93,6 +94,8 @@ export interface Minion {
   retryT: number;
   /** Comic lunge timer during break-room scuffles. */
   lungeT: number;
+  /** Cry-for-help timer while stuck on the belt. */
+  cryT: number;
   /** Grab/offer/deliver timers count down. */
   phaseT: number;
   homeSpot: Vec;
@@ -277,6 +280,8 @@ export interface Sim {
   brawlT: number;
   blowT: number;
   blowCount: number;
+  /** Probe hook: force the next gadget placement to catch its placer. */
+  forceCatch: boolean;
   spawnT: number;
   nextOrderId: number;
   nextItemId: number;

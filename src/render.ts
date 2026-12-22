@@ -1217,6 +1217,7 @@ function drawMinion(ctx: CanvasRenderingContext2D, sim: Sim, m: Minion, t: numbe
 
   ctx.save();
   ctx.rotate(m.facing + Math.PI / 2);
+  if (m.phase === 'stuck') ctx.rotate(Math.sin(t * 18) * 0.06);
 
   // Phase transforms.
   let sx = 1;
@@ -1425,7 +1426,7 @@ function drawMinion(ctx: CanvasRenderingContext2D, sim: Sim, m: Minion, t: numbe
 
   // Gloves.
   ctx.fillStyle = P.glove;
-  const gy = m.phase === 'sit' ? 8 : swing * 4;
+  const gy = m.phase === 'sit' ? 8 : m.phase === 'stuck' ? Math.sin(t * 14) * 5 : swing * 4;
   if (m.carryingPart !== null || m.carryingGadget !== null) {
     ellipse(ctx, -7, -17, 4.2, 4.2);
     ctx.fill();
@@ -1470,6 +1471,9 @@ function drawMinion(ctx: CanvasRenderingContext2D, sim: Sim, m: Minion, t: numbe
   // Name.
   if (!m.selected) {
     outlinedText(ctx, d.name, 0, -30 * d.scale, 9, P.text, 'rgba(15,20,30,0.75)', 700);
+  }
+  if (m.phase === 'stuck') {
+    outlinedText(ctx, '!', 0, -40 * d.scale, 15, P.danger, 'rgba(15,20,30,0.8)', 800);
   }
 
   // Babble bubble.

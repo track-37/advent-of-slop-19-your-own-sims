@@ -66,6 +66,7 @@ function makeSim(layout: Layout): Sim {
     brawlT: 0,
     blowT: 0,
     blowCount: 0,
+    forceCatch: false,
     spawnT: 2.5,
     nextOrderId: 1,
     nextItemId: 1,
@@ -326,6 +327,10 @@ function handleTap(x: number, y: number): void {
     }
     case 'item': {
       const sel = selectedMinion();
+      if (sel !== null && sel.phase === 'stuck') {
+        pushToast(sim, `${sel.def.name} is stuck on the belt — tap the floor to pull him off.`);
+        return;
+      }
       const target = sel ?? nearestIdle(sim, x, y);
       if (target === null || !dispatchPickup(sim, target, hit.itemId!)) {
         pushToast(sim, 'Nobody is free to pick that up.');
@@ -337,6 +342,10 @@ function handleTap(x: number, y: number): void {
     case 'box': {
       const box = sim.layout.boxes.find((b) => b.id === hit.boxId)!;
       const sel = selectedMinion();
+      if (sel !== null && sel.phase === 'stuck') {
+        pushToast(sim, `${sel.def.name} is stuck on the belt — tap the floor to pull him off.`);
+        return;
+      }
       if (sel !== null) {
         if (!isSelectable(sel)) return;
         if (sel.carryingPart !== null || sel.carryingGadget !== null) {
@@ -365,6 +374,10 @@ function handleTap(x: number, y: number): void {
         return;
       }
       const sel = selectedMinion();
+      if (sel !== null && sel.phase === 'stuck') {
+        pushToast(sim, `${sel.def.name} is stuck on the belt — tap the floor to pull him off.`);
+        return;
+      }
       const target = sel ?? nearestIdle(sim, bench.x, bench.y);
       if (target === null || !dispatchToBelt(sim, target, bench.id)) {
         pushToast(sim, 'Nobody is free to send it.');

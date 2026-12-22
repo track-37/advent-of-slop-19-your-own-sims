@@ -3,8 +3,11 @@
 import {
   ASSEMBLE_TIME,
   BUNDLE_MAX,
+  CATCH_BASE,
+  CATCH_PUSH,
   ORDER_LEAVE_TIME,
   PATIENCE_BASE,
+  PUSH_RADIUS,
   RAMP,
   RECIPES,
   SPAWN_INTERVAL,
@@ -383,12 +386,15 @@ export function placeGadgetOnBelt(sim: Sim, m: Minion): void {
   const g = m.carryingGadget;
   m.carryingGadget = null;
   m.benchId = null;
-  goHome(sim, m);
-  if (g === null) return;
+  if (g === null) {
+    goHome(sim, m);
+    return;
+  }
   const order = sim.orders.find((o) => o.id === g.orderId);
   if (order === undefined || order.state !== 'assembled') {
     sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
     pushToast(sim, `That ${g.recipe.name} expired on the bench. Scrapped.`);
+    goHome(sim, m);
     return;
   }
   order.state = 'riding';
@@ -402,6 +408,26 @@ export function placeGadgetOnBelt(sim: Sim, m: Minion): void {
   });
   sim.poofs.push({ x: m.x, y: m.y + 6, t: 0, life: 0.35, r: 12 });
   sfx.place();
+
+  // Reaching onto a live conveyor sometimes bites: 10%, or 50% with a crowd
+  // nearby who could "push him in".
+  const crowd = sim.minions.some(
+    (o) => o !== m && (o.x - m.x) ** 2 + (o.y - m.y) ** 2 < PUSH_RADIUS * PUSH_RADIUS,
+  );
+  const caught = sim.forceCatch || Math.random() < (crowd ? CATCH_PUSH : CATCH_BASE);
+  sim.forceCatch = false;
+  if (caught) {
+    m.phase = 'stuck';
+    m.path = [];
+    m.command = null;
+    m.cryT = 0;
+    m.babbleT = 1.4;
+    m.babbleText = 'Help!';
+    sfx.cry();
+    pushToast(sim, `${m.def.name} got caught by the conveyor — pull him out!`);
+  } else {
+    goHome(sim, m);
+  }
 }
 
 /** Belt riders: drift to the compactor, where they ship and score. */
