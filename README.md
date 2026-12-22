@@ -17,17 +17,21 @@ they start a brawl that can knock one out. Endless: three expired orders and Gru
 ## How it plays
 
 - **Tap a minion** → plumbob. **Tap a crate / bench / gadget / dropped part** → that minion does
-  the job; with nobody selected, the nearest sitting minion goes. A successful command spends the
-  pick.
-- **Tap a ready order card** (or the glowing gadget) → a minion carries it to the belt; the ring
-  greys to "ON THE BELT" and the compactor ships it for score.
+  the job; with nobody selected, the nearest sitting or standing minion goes. A successful command
+  spends the pick. Every part of one order is bound to a single reserved bench, so a recipe can
+  never split across two tables.
+- **Tap a ready order card** (or the glowing gadget) → a minion walks to the bench, lifts the
+  gadget there, and carries it to the belt; the ring greys to "ON THE BELT" and the compactor
+  ships it for score.
 - Score = (100 + speed bonus) × streak multiplier. Every fifth shipped order restores one of Gru's
   three patience hearts; each expired order costs one. Zero hearts ends the shift.
 - **The belt bites**: placing a gadget rolls a catch (10%, or 50% within 45 px of another minion).
   Stuck minions ignore auto-dispatch and only respond to you: tap him, tap the floor. Reach the
   press and he's compacted — dizzy, soot-marked, back to the break room.
-- **Idle = home**: finished minions walk back to the break room and sit. Four sitters start a
-  brawl (blows, impact stars, knockout chance) — keep the crew busy or lose one to a scuffle.
+- **Idle = home**: when a job ends the minion stands in place for 1.5 s (crowding the tables —
+  which is what makes the catch rolls bite), then walks back to the break room and sits. Four
+  sitters start a brawl (blows, impact stars, knockout chance) — keep the crew busy or lose one to
+  a scuffle.
 - Difficulty ramps with time and deliveries: faster orders, shorter patience, more concurrent
   tickets, bigger recipes (2 → 3 → 4 parts), faster belt.
 - Pause (button or Esc), auto-pause on tab blur, mute toggle, first-run tutorial.
