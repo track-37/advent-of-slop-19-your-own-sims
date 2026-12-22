@@ -290,6 +290,8 @@ export interface Sim {
   blowCount: number;
   /** Probe hook: force the next gadget placement to catch its placer. */
   forceCatch: boolean;
+  /** Round-robin pointer for assigning new orders to benches (A/B). */
+  nextBench: number;
   spawnT: number;
   nextOrderId: number;
   nextItemId: number;

@@ -8,6 +8,7 @@ import {
   dispatchFetch,
   dispatchPickup,
   dispatchToBelt,
+  tryAssemble,
   updateBeltItems,
   updateBenches,
   updateOrders,
@@ -73,6 +74,7 @@ function makeSim(layout: Layout): Sim {
     blowT: 0,
     blowCount: 0,
     forceCatch: false,
+    nextBench: 0,
     spawnT: 2.5,
     nextOrderId: 1,
     nextItemId: 1,
@@ -518,6 +520,9 @@ requestAnimationFrame(frame);
   },
   setSpeed(m: number): void {
     speedMult = m;
+  },
+  assemble(): void {
+    tryAssemble(sim);
   },
   stats(): unknown {
     return {

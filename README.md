@@ -18,8 +18,9 @@ they start a brawl that can knock one out. Endless: three expired orders and Gru
 
 - **Tap a minion** → plumbob. **Tap a crate / bench / gadget / dropped part** → that minion does
   the job; with nobody selected, the nearest sitting or standing minion goes. A successful command
-  spends the pick. Every part of one order is bound to a single reserved bench, so a recipe can
-  never split across two tables.
+  spends the pick. Each new order is round-robin assigned to bench A or B, and every part of that
+  order rides to that one bench, so a recipe can never split across two tables. When a bench ships
+  a gadget it immediately re-checks its buffer and assembles any leftover complete order.
 - **Tap a ready order card** (or the glowing gadget) → a minion walks to the bench, lifts the
   gadget there, and carries it to the belt; the ring greys to "ON THE BELT" and the compactor
   ships it for score.

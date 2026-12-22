@@ -86,9 +86,19 @@ export function spawnOrder(sim: Sim): void {
     patienceMax: patience,
     state: 'active',
     leavingT: 0,
-    benchId: null,
+    // Round-robin: every new order takes the next bench (A, B, A, …), so the
+    // two tables work in parallel and an order's parts never split.
+    benchId: assignBench(sim),
   });
   sfx.order();
+}
+
+/** Next bench in the A/B rotation. */
+function assignBench(sim: Sim): number {
+  const n = Math.max(1, sim.benches.length);
+  const b = sim.nextBench % n;
+  sim.nextBench = (b + 1) % n;
+  return b;
 }
 
 export function updateOrders(sim: Sim, dt: number): void {
@@ -144,6 +154,8 @@ export function expireOrder(sim: Sim, o: Order): void {
       sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
     }
   }
+  // Benches freed by this expiry can assemble their buffered leftovers.
+  tryAssemble(sim);
   sim.hearts -= 1;
   sim.gruFlashT = 1.2;
   sfx.expire();
@@ -275,6 +287,8 @@ export function finishPickGadget(sim: Sim, m: Minion): void {
   m.path = path;
   m.phase = 'toBelt';
   m.command = { kind: 'toBelt', benchId: m.benchId ?? 0 };
+  // The bench is free again: buffered leftovers for another order proceed.
+  tryAssemble(sim);
 }
 
 /** Tap a dropped item: send `m` to pick it up. */
@@ -302,14 +316,16 @@ export function pickBench(sim: Sim, m: Minion): number | null {
     const order = sim.orders.find((o) => o.id === m.carryOrderId);
     if (order !== undefined && order.benchId !== null) {
       const b = sim.benches.find((bb) => bb.id === order.benchId);
-      if (b !== undefined && b.gadget === null && b.buffer.length < BUNDLE_MAX) return b.id;
+      // A bench may still be shipping a gadget while it buffers the next
+      // order's parts; only full benches are refused.
+      if (b !== undefined && b.buffer.length < BUNDLE_MAX) return b.id;
     }
   }
   let best: number | null = null;
   let bestD = Infinity;
   let bestMatch = -1;
   for (const b of sim.benches) {
-    if (b.gadget !== null || b.buffer.length >= BUNDLE_MAX) continue;
+    if (b.buffer.length >= BUNDLE_MAX) continue;
     const front = benchFront(sim, b.id);
     if (front === null) continue;
     const match =
@@ -425,7 +441,7 @@ export function onOfferDone(sim: Sim, m: Minion): void {
   startRest(sim, m);
   if (part === null || bench === undefined) return;
   const orderGone = orderId !== null && !sim.orders.some((o) => o.id === orderId && o.state === 'active');
-  if (bench.gadget !== null || bench.buffer.length >= BUNDLE_MAX || orderId === null || orderGone) {
+  if (bench.buffer.length >= BUNDLE_MAX || orderId === null || orderGone) {
     const box = sim.layout.boxes.find((b) => b.partId === part);
     if (box !== undefined) sim.poofs.push({ x: box.x, y: box.y, t: 0, life: 0.4, r: 14 });
     return;
