@@ -402,7 +402,8 @@ export function placeGadgetOnBelt(sim: Sim, m: Minion): void {
     id: sim.nextBeltItemId++,
     orderId: order.id,
     recipe: g.recipe,
-    x: m.x,
+    // Land ahead of the placer so a stuck minion never rides under its cargo.
+    x: Math.min(m.x + 26, sim.layout.belt.band.x + sim.layout.belt.band.w - 20),
     y: m.y,
     speedFrac: Math.max(0, Math.min(1, order.patience / order.patienceMax)),
   });
