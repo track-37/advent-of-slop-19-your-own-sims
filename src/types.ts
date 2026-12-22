@@ -42,7 +42,9 @@ export type MinionPhase =
   | 'carry' // walking to a bench with a part
   | 'offer' // at a bench, handing parts over
   | 'toBelt' // carrying a finished gadget to its belt drop point
+  | 'pickGadget' // at the bench, lifting the finished gadget
   | 'placing' // putting the gadget onto the belt
+  | 'stand' // standing in place after a job, before walking home
   | 'stuck' // caught by the belt, crying for help, drifting to the press
   | 'pickup' // arriving at a dropped item
   | 'swept' // riding the belt into the press
@@ -96,6 +98,8 @@ export interface Minion {
   lungeT: number;
   /** Cry-for-help timer while stuck on the belt. */
   cryT: number;
+  /** Stand-in-place timer after a job, before walking home. */
+  restT: number;
   /** Grab/offer/deliver timers count down. */
   phaseT: number;
   homeSpot: Vec;
@@ -149,6 +153,8 @@ export interface Order {
   state: OrderState;
   /** Seconds the crumple/leaving animation has been running. */
   leavingT: number;
+  /** The bench this order's parts are bound for (reserved at dispatch). */
+  benchId: number | null;
 }
 
 export interface BenchPart {
@@ -161,6 +167,8 @@ export interface BenchState {
   buffer: BenchPart[];
   assembling: { orderId: number; t: number; dur: number } | null;
   gadget: { orderId: number; recipe: Recipe } | null;
+  /** Minion fetching this bench's finished gadget, if any. */
+  claimer: string | null;
 }
 
 export interface DropItem {

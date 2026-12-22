@@ -15,7 +15,7 @@ import {
 import { findPath, nearestFree } from './path';
 import { beltDropPoint } from './factory';
 import { sfx } from './audio';
-import { goHome, pushToast } from './minions';
+import { pushToast, startRest } from './minions';
 import type { BeltItem, DropItem, Minion, Order, PartId, Sim, Vec } from './types';
 
 /** How many of `part` an order still needs (not buffered at a bench, not in flight). */
@@ -86,6 +86,7 @@ export function spawnOrder(sim: Sim): void {
     patienceMax: patience,
     state: 'active',
     leavingT: 0,
+    benchId: null,
   });
   sfx.order();
 }
@@ -132,13 +133,14 @@ export function expireOrder(sim: Sim, o: Order): void {
     }
     if (b.gadget !== null && b.gadget.orderId === o.id) {
       b.gadget = null;
+      b.claimer = null;
       sim.poofs.push({ x: benchX(sim, b.id), y: benchY(sim, b.id), t: 0, life: 0.5, r: 22 });
     }
   }
   for (const m of sim.minions) {
     if (m.carryingGadget !== null && m.carryingGadget.orderId === o.id) {
       m.carryingGadget = null;
-      goHome(sim, m);
+      startRest(sim, m);
       sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
     }
   }
@@ -188,6 +190,8 @@ export function dispatchFetch(sim: Sim, m: Minion, boxId: number): boolean {
     pushToast(sim, `No open order needs a ${box.partId} right now.`);
     return false;
   }
+  // Reserve the bench for this order up front: every part rides to the same table.
+  if (order.benchId === null) order.benchId = pickBench(sim, m);
   const slot = freeSlot(sim, boxId, m);
   if (slot === null) return false;
   const path = findPath(sim.layout, { x: m.x, y: m.y }, slot);
@@ -205,12 +209,16 @@ export function dispatchFetch(sim: Sim, m: Minion, boxId: number): boolean {
   return true;
 }
 
-/** Tap a bench with a finished gadget: send `m` to carry it to the belt. */
+/** Tap a bench with a finished gadget: send `m` to fetch it and carry it to the belt. */
 export function dispatchToBelt(sim: Sim, m: Minion, benchId: number): boolean {
   const b = sim.benches.find((bb) => bb.id === benchId);
   if (b === undefined) return false;
   const gadget = b.gadget;
   if (gadget === null) return false;
+  if (b.claimer !== null) {
+    pushToast(sim, 'Someone is already fetching that gadget.');
+    return false;
+  }
   if (m.carryingPart !== null || m.carryingGadget !== null) {
     pushToast(sim, `${m.def.name}'s hands are full.`);
     return false;
@@ -218,22 +226,55 @@ export function dispatchToBelt(sim: Sim, m: Minion, benchId: number): boolean {
   const order = sim.orders.find((o) => o.id === gadget.orderId && o.state === 'assembled');
   if (order === undefined) {
     b.gadget = null;
+    b.claimer = null;
     return false;
   }
-  const drop = beltDropPoint(sim.layout, benchId);
+  const front = benchFront(sim, benchId);
+  if (front === null) return false;
+  const path = findPath(sim.layout, { x: m.x, y: m.y }, front);
+  if (path === null) {
+    pushToast(sim, `${m.def.name} can't reach that bench from here.`);
+    return false;
+  }
+  // The gadget only enters hands at the bench (finishPickGadget), never mid-air.
+  b.claimer = m.def.id;
+  m.path = path;
+  m.phase = 'walk';
+  m.command = { kind: 'toBelt', benchId };
+  m.carryingGadget = null;
+  m.carryOrderId = null;
+  m.benchId = benchId;
+  return true;
+}
+
+/** At the bench front: lift the gadget, then carry it to the belt drop point. */
+export function finishPickGadget(sim: Sim, m: Minion): void {
+  const b = sim.benches.find((bb) => bb.id === m.benchId);
+  const gadget = b?.gadget ?? null;
+  if (b !== undefined) b.claimer = null;
+  if (b === undefined || gadget === null) {
+    // Expired or vanished while walking over.
+    startRest(sim, m);
+    return;
+  }
+  const order = sim.orders.find((o) => o.id === gadget.orderId && o.state === 'assembled');
+  if (order === undefined) {
+    b.gadget = null;
+    startRest(sim, m);
+    return;
+  }
+  const drop = beltDropPoint(sim.layout, m.benchId ?? 0);
   const path = findPath(sim.layout, { x: m.x, y: m.y }, drop);
   if (path === null) {
-    pushToast(sim, `${m.def.name} can't reach the belt from here.`);
-    return false;
+    b.gadget = gadget; // put it back rather than lose it
+    startRest(sim, m);
+    return;
   }
   b.gadget = null;
   m.carryingGadget = { orderId: order.id, recipe: gadget.recipe };
   m.path = path;
   m.phase = 'toBelt';
-  m.command = { kind: 'toBelt', benchId };
-  m.carryOrderId = null;
-  m.benchId = benchId;
-  return true;
+  m.command = { kind: 'toBelt', benchId: m.benchId ?? 0 };
 }
 
 /** Tap a dropped item: send `m` to pick it up. */
@@ -254,16 +295,28 @@ export function dispatchPickup(sim: Sim, m: Minion, itemId: number): boolean {
 
 /* ---------- benches ---------- */
 
-/** Nearest bench that can take a part right now. */
+/** Nearest bench that can take a part right now, preferring the one already
+ *  buffering parts for this minion's order (one order, one bench). */
 export function pickBench(sim: Sim, m: Minion): number | null {
+  if (m.carryOrderId !== null) {
+    const order = sim.orders.find((o) => o.id === m.carryOrderId);
+    if (order !== undefined && order.benchId !== null) {
+      const b = sim.benches.find((bb) => bb.id === order.benchId);
+      if (b !== undefined && b.gadget === null && b.buffer.length < BUNDLE_MAX) return b.id;
+    }
+  }
   let best: number | null = null;
   let bestD = Infinity;
+  let bestMatch = -1;
   for (const b of sim.benches) {
     if (b.gadget !== null || b.buffer.length >= BUNDLE_MAX) continue;
     const front = benchFront(sim, b.id);
     if (front === null) continue;
+    const match =
+      m.carryOrderId !== null && b.buffer.some((e) => e.orderId === m.carryOrderId) ? 1 : 0;
     const d = (m.x - front.x) ** 2 + (m.y - front.y) ** 2;
-    if (d < bestD) {
+    if (match > bestMatch || (match === bestMatch && d < bestD)) {
+      bestMatch = match;
       bestD = d;
       best = b.id;
     }
@@ -369,7 +422,7 @@ export function onOfferDone(sim: Sim, m: Minion): void {
   const orderId = m.carryOrderId;
   m.carryOrderId = null;
   m.benchId = null;
-  goHome(sim, m);
+  startRest(sim, m);
   if (part === null || bench === undefined) return;
   const orderGone = orderId !== null && !sim.orders.some((o) => o.id === orderId && o.state === 'active');
   if (bench.gadget !== null || bench.buffer.length >= BUNDLE_MAX || orderId === null || orderGone) {
@@ -387,14 +440,14 @@ export function placeGadgetOnBelt(sim: Sim, m: Minion): void {
   m.carryingGadget = null;
   m.benchId = null;
   if (g === null) {
-    goHome(sim, m);
+    startRest(sim, m);
     return;
   }
   const order = sim.orders.find((o) => o.id === g.orderId);
   if (order === undefined || order.state !== 'assembled') {
     sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
     pushToast(sim, `That ${g.recipe.name} expired on the bench. Scrapped.`);
-    goHome(sim, m);
+    startRest(sim, m);
     return;
   }
   order.state = 'riding';
@@ -427,7 +480,7 @@ export function placeGadgetOnBelt(sim: Sim, m: Minion): void {
     sfx.cry();
     pushToast(sim, `${m.def.name} got caught by the conveyor — pull him out!`);
   } else {
-    goHome(sim, m);
+    startRest(sim, m);
   }
 }
 

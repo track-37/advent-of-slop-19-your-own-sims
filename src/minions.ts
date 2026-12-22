@@ -10,12 +10,21 @@ import {
   MINION_DEFS,
   OFFER_TIME,
   PICKUP_TIME,
+  PICK_GADGET_TIME,
   PLACE_TIME,
+  REST_TIME,
   WALK_SPEED,
 } from './constants';
 import { beltDropPoint, nearestWalkable, onBelt } from './factory';
 import { findPath } from './path';
-import { benchFront, loseCargo, onOfferDone, pickBench, placeGadgetOnBelt } from './orders';
+import {
+  benchFront,
+  finishPickGadget,
+  loseCargo,
+  onOfferDone,
+  pickBench,
+  placeGadgetOnBelt,
+} from './orders';
 import { sfx } from './audio';
 import type { Command, Layout, Minion, Sim, Vec } from './types';
 
@@ -38,6 +47,7 @@ export function createMinions(layout: Layout): Minion[] {
     retryT: 0,
     lungeT: 0,
     cryT: 0,
+    restT: 0,
     phaseT: 0,
     homeSpot: { ...spot },
     babbleT: 0,
@@ -59,11 +69,13 @@ export function isBusy(m: Minion): boolean {
 export function isSelectable(m: Minion): boolean {
   return (
     m.phase === 'sit' ||
+    m.phase === 'stand' ||
     m.phase === 'walk' ||
     m.phase === 'grab' ||
     m.phase === 'carry' ||
     m.phase === 'offer' ||
     m.phase === 'toBelt' ||
+    m.phase === 'pickGadget' ||
     m.phase === 'placing' ||
     m.phase === 'stuck' ||
     m.phase === 'pickup'
@@ -84,12 +96,12 @@ export function commandWalk(sim: Sim, m: Minion, to: Vec, command: Command): boo
   return true;
 }
 
-/** Nearest sitting minion to a point, for auto-dispatch. */
+/** Nearest free minion (sitting or standing) to a point, for auto-dispatch. */
 export function nearestIdle(sim: Sim, x: number, y: number): Minion | null {
   let best: Minion | null = null;
   let bestD = Infinity;
   for (const m of sim.minions) {
-    if (m.phase !== 'sit') continue;
+    if (m.phase !== 'sit' && m.phase !== 'stand') continue;
     const d = (m.x - x) ** 2 + (m.y - y) ** 2;
     if (d < bestD) {
       bestD = d;
@@ -97,6 +109,15 @@ export function nearestIdle(sim: Sim, x: number, y: number): Minion | null {
     }
   }
   return best;
+}
+
+/** Job done: stand in place for a beat (crowding the tables), then walk home. */
+export function startRest(sim: Sim, m: Minion): void {
+  m.phase = 'stand';
+  m.restT = REST_TIME;
+  m.path = [];
+  m.command = null;
+  m.benchId = null;
 }
 
 /** Send a minion back to its break-room spot; sit once there. */
@@ -234,6 +255,15 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
           if (onBelt(layout, m.x, m.y)) goHome(sim, m);
           else sitDown(m);
           break;
+        case 'toBelt':
+          // Walk to the bench first; the gadget enters hands at the bench.
+          m.phase = 'pickGadget';
+          m.phaseT = PICK_GADGET_TIME;
+          {
+            const bench = sim.layout.benches.find((b) => b.id === cmd.benchId);
+            if (bench !== undefined) m.facing = Math.atan2(bench.y - m.y, bench.x - m.x);
+          }
+          break;
         case 'fetch': {
           const box = sim.layout.boxes.find((b) => b.id === cmd.boxId);
           m.phase = 'grab';
@@ -291,6 +321,16 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
         const drop = beltDropPoint(layout, m.benchId ?? 0);
         m.facing = Math.atan2(drop.y - m.y, drop.x - m.x);
       }
+      break;
+    }
+    case 'pickGadget': {
+      m.phaseT -= dt;
+      if (m.phaseT <= 0) finishPickGadget(sim, m);
+      break;
+    }
+    case 'stand': {
+      m.restT -= dt;
+      if (m.restT <= 0) goHome(sim, m);
       break;
     }
     case 'placing': {

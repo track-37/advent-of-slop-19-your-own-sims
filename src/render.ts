@@ -1231,6 +1231,8 @@ function drawMinion(ctx: CanvasRenderingContext2D, sim: Sim, m: Minion, t: numbe
     bobY = Math.sin(t * 1.6 + m.seed) * 0.8;
     sy = 0.94;
     sx = 1.04;
+  } else if (m.phase === 'stand') {
+    bobY = Math.sin(t * 2 + m.seed) * 0.7;
   } else if (m.phase === 'pressed') {
     const k = 1 - Math.max(0, Math.min(1, m.pressT / 0.55));
     sx = 1 + k * 0.35;
@@ -1426,8 +1428,15 @@ function drawMinion(ctx: CanvasRenderingContext2D, sim: Sim, m: Minion, t: numbe
 
   // Gloves.
   ctx.fillStyle = P.glove;
-  const gy = m.phase === 'sit' ? 8 : m.phase === 'stuck' ? Math.sin(t * 14) * 5 : swing * 4;
-  if (m.carryingPart !== null || m.carryingGadget !== null) {
+  const gy =
+    m.phase === 'sit'
+      ? 8
+      : m.phase === 'stand'
+        ? 6
+        : m.phase === 'stuck'
+          ? Math.sin(t * 14) * 5
+          : swing * 4;
+  if (m.carryingPart !== null || m.carryingGadget !== null || m.phase === 'pickGadget') {
     ellipse(ctx, -7, -17, 4.2, 4.2);
     ctx.fill();
     ellipse(ctx, 7, -17, 4.2, 4.2);

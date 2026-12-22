@@ -23,6 +23,9 @@ export const BUNDLE_MAX = 6;
 export const ASSEMBLE_TIME = 3.0;
 export const PICKUP_TIME = 0.4;
 export const PLACE_TIME = 0.4;
+export const PICK_GADGET_TIME = 0.35;
+/** How long a minion stands in place after a job before walking home. */
+export const REST_TIME = 1.5;
 export const ORDER_LEAVE_TIME = 0.9;
 /** R2 baselines; the endless ramp (round 3) scales these. */
 export const SPAWN_INTERVAL = 11;
