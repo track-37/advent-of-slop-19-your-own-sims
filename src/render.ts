@@ -31,6 +31,7 @@ export function drawFrame(
   for (const b of sim.layout.boxes) drawBox(ctx, sim, b);
   for (const bench of sim.layout.benches) drawBench(ctx, sim, bench);
   drawItems(ctx, sim, t);
+  drawBeltItems(ctx, sim, t);
   drawDockProps(ctx, sim);
 
   // Minions painter-sorted by y; the press housing goes after so a pressed
@@ -40,7 +41,6 @@ export function drawFrame(
   drawPress(ctx, sim, t);
 
   drawMonitorWall(ctx, sim, t);
-  drawHatch(ctx, sim);
   drawEffects(ctx, sim);
 }
 
@@ -966,25 +966,19 @@ function drawItems(ctx: CanvasRenderingContext2D, sim: Sim, t: number): void {
   }
 }
 
-function drawHatch(ctx: CanvasRenderingContext2D, sim: Sim): void {
-  const L = sim.layout;
-  const r = L.hatch.rect;
-  // Portal.
-  ctx.fillStyle = '#14181f';
-  rr(ctx, r.x, r.y, r.w, r.h + 8, 8);
-  ctx.fill();
-  ctx.strokeStyle = P.steelDark;
-  ctx.lineWidth = 2.4;
-  rr(ctx, r.x, r.y, r.w, r.h + 8, 8);
-  ctx.stroke();
-  // Sign.
-  text(ctx, 'BOSS WINDOW', r.x + r.w / 2, r.y - 8, 8, P.textDim, 700);
-  // Gru emblem beside it.
-  ctx.fillStyle = 'rgba(232,237,245,0.75)';
-  ctx.beginPath();
-  ctx.arc(r.x - 14, r.y + r.h / 2, 7, 0, Math.PI * 2);
-  ctx.fill();
-  text(ctx, 'G', r.x - 14, r.y + r.h / 2 + 0.5, 9, P.denim, 800);
+/** Finished gadgets gliding toward the compactor. */
+function drawBeltItems(ctx: CanvasRenderingContext2D, sim: Sim, t: number): void {
+  for (const it of sim.beltItems) {
+    const bob = Math.sin(t * 6 + it.id) * 1.2;
+    ctx.fillStyle = P.shadow;
+    ellipse(ctx, it.x + 2, it.y + 8, 12, 4);
+    ctx.fill();
+    ctx.save();
+    ctx.shadowColor = '#ffd76a';
+    ctx.shadowBlur = 10;
+    drawGadgetGlyph(ctx, it.recipe.id, it.x, it.y - 4 + bob, 24);
+    ctx.restore();
+  }
 }
 
 /* ---------- monitor wall ---------- */

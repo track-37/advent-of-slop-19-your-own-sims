@@ -5,9 +5,10 @@ import { initAudio, isMuted, setMuted, sfx } from './audio';
 import { commandWalk, createMinions, isSelectable, nearestIdle, pushToast, updateMinion } from './minions';
 import {
   difficulty,
-  dispatchDeliver,
   dispatchFetch,
   dispatchPickup,
+  dispatchToBelt,
+  updateBeltItems,
   updateBenches,
   updateOrders,
 } from './orders';
@@ -54,6 +55,7 @@ function makeSim(layout: Layout): Sim {
     orders: [],
     benches: layout.benches.map((b) => ({ id: b.id, buffer: [], assembling: null, gadget: null })),
     items: [],
+    beltItems: [],
     score: 0,
     streak: 0,
     deliveries: 0,
@@ -64,6 +66,7 @@ function makeSim(layout: Layout): Sim {
     spawnT: 2.5,
     nextOrderId: 1,
     nextItemId: 1,
+    nextBeltItemId: 1,
     floaters: [],
     poofs: [],
     sparks: [],
@@ -170,6 +173,7 @@ function updateSim(dt: number): void {
     40 * Math.min(RAMP.beltMaxMult, 1 + RAMP.beltPerMin * difficulty(sim));
   updateOrders(sim, dt);
   updateBenches(sim, dt);
+  updateBeltItems(sim, dt);
   for (const b of sim.benches) {
     if (b.assembling !== null && Math.random() < dt * 5) sfx.ratchet();
   }
@@ -260,7 +264,7 @@ function select(m: Minion | null): void {
 }
 
 interface Hit {
-  kind: 'minion' | 'item' | 'box' | 'bench' | 'hatch' | 'floor';
+  kind: 'minion' | 'item' | 'box' | 'bench' | 'floor';
   minion?: Minion;
   itemId?: number;
   boxId?: number;
@@ -303,8 +307,6 @@ function hitTest(x: number, y: number): Hit {
     )
       return { kind: 'bench', benchId: bench.id };
   }
-  if (pointInRect(x, y, { x: sim.layout.hatch.rect.x - 8, y: sim.layout.hatch.rect.y - 8, w: sim.layout.hatch.rect.w + 16, h: sim.layout.hatch.rect.h + 24 }))
-    return { kind: 'hatch' };
   return { kind: 'floor' };
 }
 
@@ -361,23 +363,8 @@ function handleTap(x: number, y: number): void {
       }
       const sel = selectedMinion();
       const target = sel ?? nearestIdle(sim, bench.x, bench.y);
-      if (target === null || !dispatchDeliver(sim, target, bench.id)) {
-        pushToast(sim, 'Nobody is free to deliver it.');
-        return;
-      }
-      select(null);
-      return;
-    }
-    case 'hatch': {
-      const ready = sim.benches.find((b) => b.gadget !== null);
-      if (ready === undefined) {
-        if (selectedMinion() !== null) pushToast(sim, 'The boss wants a finished gadget.');
-        return;
-      }
-      const sel = selectedMinion();
-      const target = sel ?? nearestIdle(sim, sim.layout.hatch.x, sim.layout.hatch.y);
-      if (target === null || !dispatchDeliver(sim, target, ready.id)) {
-        pushToast(sim, 'Nobody is free to deliver it.');
+      if (target === null || !dispatchToBelt(sim, target, bench.id)) {
+        pushToast(sim, 'Nobody is free to send it.');
         return;
       }
       select(null);

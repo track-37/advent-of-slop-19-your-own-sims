@@ -1,7 +1,7 @@
 // DOM order cards: patience ring, part states, ready glow, tap-to-send.
 
 import { nearestIdle, pushToast } from './minions';
-import { benchFront, dispatchDeliver } from './orders';
+import { dispatchToBelt } from './orders';
 import { gadgetIconDataURL, iconDataURL } from './render';
 import { isMuted } from './audio';
 import type { Order, Sim } from './types';
@@ -80,7 +80,7 @@ export function initUI(sim: Sim, handlers: UIHandlers): void {
       <ul>
         <li><b>Tap a minion</b> — the green plumbob marks your pick.</li>
         <li><b>Tap a crate</b> — it fetches the part the hungriest order needs. With nobody selected, the nearest idle minion goes.</li>
-        <li><b>Tap the glowing gadget</b> (or its card) to send it to the boss window before the ring empties.</li>
+        <li><b>Tap the glowing gadget</b> (or its card) to send a minion carrying it down the conveyor — the compactor ships it.</li>
         <li><b>The belt eats loiterers.</b> Keep the crew moving — or go and fetch them.</li>
       </ul>
       <button type="button" data-action="tut">CLOCK IN</button>`;
@@ -137,13 +137,13 @@ function createCard(o: Order): CardRef {
     if (order === undefined || order.state !== 'assembled') return;
     const bench = sim.benches.find((b) => b.gadget !== null && b.gadget.orderId === order.id);
     if (bench === undefined) return;
-    const front = benchFront(sim, bench.id);
-    const idle = nearestIdle(sim, front?.x ?? 0, front?.y ?? 0);
+    const layoutBench = sim.layout.benches.find((b) => b.id === bench.id);
+    const idle = nearestIdle(sim, layoutBench?.x ?? 0, layoutBench?.y ?? 0);
     if (idle === null) {
-      pushToast(sim, 'Nobody is free to deliver it.');
+      pushToast(sim, 'Nobody is free to send it.');
       return;
     }
-    dispatchDeliver(sim, idle, bench.id);
+    dispatchToBelt(sim, idle, bench.id);
   });
   container?.appendChild(el);
   return { el, ring, parts, hint, leaving: false };
@@ -167,9 +167,16 @@ export function updateUI(sim: Sim): void {
     }
 
     const frac = Math.max(0, Math.min(1, o.patience / o.patienceMax));
+    const riding = o.state === 'riding';
     card.ring.style.strokeDasharray = `${RING_C}`;
-    card.ring.style.strokeDashoffset = `${RING_C * (1 - frac)}`;
-    card.ring.style.stroke = frac > 0.5 ? '#46a758' : frac > 0.25 ? '#f5a524' : '#e5484d';
+    card.ring.style.strokeDashoffset = riding ? '0' : `${RING_C * (1 - frac)}`;
+    card.ring.style.stroke = riding
+      ? '#9aa5b5'
+      : frac > 0.5
+        ? '#46a758'
+        : frac > 0.25
+          ? '#f5a524'
+          : '#e5484d';
 
     // Part states: buffered → done, in flight → flight, else needed.
     const buffered = new Map<string, number>();
@@ -202,12 +209,14 @@ export function updateUI(sim: Sim): void {
 
     const ready = o.state === 'assembled';
     card.el.classList.toggle('ready', ready);
+    card.el.classList.toggle('riding', riding);
     const leaving = o.state === 'done' || o.state === 'expired';
     if (leaving && !card.leaving) {
       card.leaving = true;
       card.el.classList.add('leaving');
     }
-    card.hint.style.display = ready ? 'block' : 'none';
+    card.hint.style.display = ready || riding ? 'block' : 'none';
+    card.hint.textContent = riding ? 'ON THE BELT' : 'TAP: send to belt';
   }
   for (const [id, card] of cards) {
     if (!seen.has(id)) {

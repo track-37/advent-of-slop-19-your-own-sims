@@ -41,15 +41,15 @@ export type MinionPhase =
   | 'grab' // at a box, taking a part
   | 'carry' // walking to a bench with a part
   | 'offer' // at a bench, handing parts over
-  | 'deliverWalk' // carrying a finished gadget to the hatch
-  | 'deliver' // at the hatch, handing the gadget over
+  | 'toBelt' // carrying a finished gadget to its belt drop point
+  | 'placing' // putting the gadget onto the belt
   | 'pickup' // arriving at a dropped item
   | 'swept' // riding the belt into the press
   | 'pressed' // getting stamped (squash animation)
   | 'reinstate' // popping back at the dock
   | 'stunned'; // dizzy at the dock, commands auto-resume after
 
-export type CommandKind = 'wander' | 'fetch' | 'toBench' | 'toHatch' | 'toItem';
+export type CommandKind = 'wander' | 'fetch' | 'toBench' | 'toBelt' | 'toItem';
 
 export interface Command {
   kind: CommandKind;
@@ -140,7 +140,7 @@ export interface Recipe {
   parts: PartId[];
 }
 
-export type OrderState = 'active' | 'assembled' | 'done' | 'expired';
+export type OrderState = 'active' | 'assembled' | 'riding' | 'done' | 'expired';
 
 export interface Order {
   id: number;
@@ -170,6 +170,17 @@ export interface DropItem {
   orderId: number | null;
   x: number;
   y: number;
+}
+
+/** A finished gadget riding the conveyor toward the compactor. */
+export interface BeltItem {
+  id: number;
+  orderId: number;
+  recipe: Recipe;
+  x: number;
+  y: number;
+  /** Patience fraction banked at assembly time (speed bonus). */
+  speedFrac: number;
 }
 
 export interface Bench {
@@ -212,8 +223,6 @@ export interface Layout {
   benches: Bench[];
   belt: BeltLayout;
   dock: DockLayout;
-  /** Serve point: where a delivering minion stands. */
-  hatch: { x: number; y: number; stand: Vec; rect: Rect };
   obstacles: Rect[];
   grid: {
     cell: number;
@@ -255,6 +264,8 @@ export interface Sim {
   benches: BenchState[];
   /** Dropped parts waiting to be picked up. */
   items: DropItem[];
+  /** Finished gadgets riding the belt. */
+  beltItems: BeltItem[];
   score: number;
   streak: number;
   deliveries: number;
@@ -269,6 +280,7 @@ export interface Sim {
   spawnT: number;
   nextOrderId: number;
   nextItemId: number;
+  nextBeltItemId: number;
   /** Effects: floating texts, poofs, sparks (R2+). */
   floaters: { x: number; y: number; text: string; t: number; life: number; color: string }[];
   poofs: { x: number; y: number; t: number; life: number; r: number }[];

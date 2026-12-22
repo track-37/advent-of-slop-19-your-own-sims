@@ -27,6 +27,7 @@ export const MILL_SAFE_BIAS = 0.9;
 export const BUNDLE_MAX = 6;
 export const ASSEMBLE_TIME = 3.0;
 export const PICKUP_TIME = 0.4;
+export const PLACE_TIME = 0.4;
 export const ORDER_LEAVE_TIME = 0.9;
 /** R2 baselines; the endless ramp (round 3) scales these. */
 export const SPAWN_INTERVAL = 11;

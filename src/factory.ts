@@ -85,13 +85,6 @@ function buildLandscape(): Layout {
     spots: dockSpots('landscape'),
   };
 
-  const hatch = {
-    x: 860,
-    y: monitorH,
-    stand: { x: 860, y: 108 },
-    rect: { x: 828, y: monitorH - 34, w: 64, h: 40 },
-  };
-
   const obstacles: Rect[] = [
     { x: 0, y: 0, w: w, h: monitorH }, // monitor wall
     ...boxes.map((b) => ({ x: b.x - BOX / 2, y: b.y - BOX / 2, w: BOX, h: BOX })),
@@ -111,7 +104,6 @@ function buildLandscape(): Layout {
     benches,
     belt,
     dock,
-    hatch,
     obstacles,
     grid,
   };
@@ -155,13 +147,6 @@ function buildPortrait(): Layout {
     spots: dockSpots('portrait'),
   };
 
-  const hatch = {
-    x: 540,
-    y: monitorH,
-    stand: { x: 540, y: 122 },
-    rect: { x: 508, y: monitorH - 34, w: 64, h: 40 },
-  };
-
   const obstacles: Rect[] = [
     { x: 0, y: 0, w: w, h: monitorH },
     ...boxes.map((b) => ({ x: b.x - BOX / 2, y: b.y - BOX / 2, w: BOX, h: BOX })),
@@ -181,7 +166,6 @@ function buildPortrait(): Layout {
     benches,
     belt,
     dock,
-    hatch,
     obstacles,
     grid,
   };
@@ -268,4 +252,12 @@ export function pointInRect(x: number, y: number, r: Rect, pad = 0): boolean {
 
 export function onBelt(layout: Layout, x: number, y: number, pad = 0): boolean {
   return pointInRect(x, y, layout.belt.band, pad);
+}
+
+/** Where a finished gadget from bench `benchId` gets placed onto the belt. */
+export function beltDropPoint(layout: Layout, benchId: number): Vec {
+  const bench = layout.benches.find((b) => b.id === benchId);
+  const band = layout.belt.band;
+  const x = bench === undefined ? band.x + band.w / 2 : Math.min(Math.max(bench.x, band.x + 24), band.x + band.w - 24);
+  return { x, y: band.y + band.h / 2 };
 }

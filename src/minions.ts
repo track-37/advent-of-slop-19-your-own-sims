@@ -3,16 +3,16 @@
 import {
   BABBLES,
   CARRY_SPEED,
-  DELIVER_TIME,
   GRAB_TIME,
   MINION_DEFS,
   OFFER_TIME,
   PICKUP_TIME,
+  PLACE_TIME,
   WALK_SPEED,
 } from './constants';
-import { nearestWalkable, onBelt } from './factory';
+import { beltDropPoint, nearestWalkable, onBelt } from './factory';
 import { findPath, wanderTarget } from './path';
-import { benchFront, loseCargo, onDeliverDone, onOfferDone, pickBench } from './orders';
+import { benchFront, loseCargo, onOfferDone, pickBench, placeGadgetOnBelt } from './orders';
 import { sfx } from './audio';
 import type { Command, Layout, Minion, Sim, Vec } from './types';
 
@@ -61,8 +61,8 @@ export function isSelectable(m: Minion): boolean {
     m.phase === 'grab' ||
     m.phase === 'carry' ||
     m.phase === 'offer' ||
-    m.phase === 'deliverWalk' ||
-    m.phase === 'deliver' ||
+    m.phase === 'toBelt' ||
+    m.phase === 'placing' ||
     m.phase === 'pickup'
   );
 }
@@ -178,7 +178,7 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
     if (
       layout.belt.horizontal &&
       m.x >= layout.belt.pressMouth - 10 &&
-      (m.phase === 'idle' || m.phase === 'walk' || m.phase === 'carry' || m.phase === 'deliverWalk')
+      (m.phase === 'idle' || m.phase === 'walk' || m.phase === 'carry' || m.phase === 'toBelt')
     ) {
       startPressed(sim, m);
       return;
@@ -249,11 +249,6 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
           m.phase = 'offer';
           m.phaseT = OFFER_TIME;
           break;
-        case 'toHatch':
-          m.phase = 'deliver';
-          m.phaseT = DELIVER_TIME;
-          m.facing = Math.atan2(layout.hatch.y - m.y, layout.hatch.x - m.x);
-          break;
         case 'toItem':
           m.phase = 'pickup';
           m.phaseT = PICKUP_TIME;
@@ -289,18 +284,19 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
       if (m.phaseT <= 0) onOfferDone(sim, m);
       break;
     }
-    case 'deliverWalk': {
+    case 'toBelt': {
       const arrived = followPath(m, dt, CARRY_SPEED);
       if (arrived) {
-        m.phase = 'deliver';
-        m.phaseT = DELIVER_TIME;
-        m.facing = Math.atan2(layout.hatch.y - m.y, layout.hatch.x - m.x);
+        m.phase = 'placing';
+        m.phaseT = PLACE_TIME;
+        const drop = beltDropPoint(layout, m.benchId ?? 0);
+        m.facing = Math.atan2(drop.y - m.y, drop.x - m.x);
       }
       break;
     }
-    case 'deliver': {
+    case 'placing': {
       m.phaseT -= dt;
-      if (m.phaseT <= 0) onDeliverDone(sim, m);
+      if (m.phaseT <= 0) placeGadgetOnBelt(sim, m);
       break;
     }
     case 'pickup': {

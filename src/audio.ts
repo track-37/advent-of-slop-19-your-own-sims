@@ -111,6 +111,10 @@ export const sfx = {
     noise(0.07, 0.18, 900);
     blip(170, 0.09, 'sine', 0.18);
   },
+  place(): void {
+    noise(0.06, 0.14, 500, 0, 2);
+    blip(140, 0.1, 'sine', 0.14);
+  },
   ratchet(): void {
     blip(230 + Math.random() * 60, 0.03, 'square', 0.06);
   },

@@ -10,9 +10,10 @@ import {
   SPAWN_INTERVAL,
 } from './constants';
 import { findPath, nearestFree } from './path';
+import { beltDropPoint } from './factory';
 import { sfx } from './audio';
 import { pushToast } from './minions';
-import type { DropItem, Minion, Order, PartId, Sim, Vec } from './types';
+import type { BeltItem, DropItem, Minion, Order, PartId, Sim, Vec } from './types';
 
 /** How many of `part` an order still needs (not buffered at a bench, not in flight). */
 export function partsRemaining(sim: Sim, order: Order, part: PartId): number {
@@ -203,8 +204,8 @@ export function dispatchFetch(sim: Sim, m: Minion, boxId: number): boolean {
   return true;
 }
 
-/** Tap a bench with a finished gadget: send `m` to deliver it to the boss window. */
-export function dispatchDeliver(sim: Sim, m: Minion, benchId: number): boolean {
+/** Tap a bench with a finished gadget: send `m` to carry it to the belt. */
+export function dispatchToBelt(sim: Sim, m: Minion, benchId: number): boolean {
   const b = sim.benches.find((bb) => bb.id === benchId);
   if (b === undefined) return false;
   const gadget = b.gadget;
@@ -218,17 +219,17 @@ export function dispatchDeliver(sim: Sim, m: Minion, benchId: number): boolean {
     b.gadget = null;
     return false;
   }
-  const stand = sim.layout.hatch.stand;
-  const path = findPath(sim.layout, { x: m.x, y: m.y }, stand);
+  const drop = beltDropPoint(sim.layout, benchId);
+  const path = findPath(sim.layout, { x: m.x, y: m.y }, drop);
   if (path === null) {
-    pushToast(sim, 'The boss window is blocked.');
+    pushToast(sim, `${m.def.name} can't reach the belt from here.`);
     return false;
   }
   b.gadget = null;
   m.carryingGadget = { orderId: order.id, recipe: gadget.recipe };
   m.path = path;
-  m.phase = 'deliverWalk';
-  m.command = { kind: 'toHatch', benchId };
+  m.phase = 'toBelt';
+  m.command = { kind: 'toBelt', benchId };
   m.carryOrderId = null;
   m.benchId = benchId;
   return true;
@@ -379,36 +380,71 @@ export function onOfferDone(sim: Sim, m: Minion): void {
   tryAssemble(sim);
 }
 
-/** Gadget handed in at the boss window: score it. */
-export function onDeliverDone(sim: Sim, m: Minion): void {
+/** The placing minion puts the gadget on the belt; it rides to the compactor. */
+export function placeGadgetOnBelt(sim: Sim, m: Minion): void {
   const g = m.carryingGadget;
   m.carryingGadget = null;
   m.phase = 'idle';
   m.path = [];
   m.command = null;
+  m.benchId = null;
+  m.anchor = { x: m.x, y: m.y };
+  m.millT = 1.5 + Math.random() * 2.5;
   if (g === null) return;
   const order = sim.orders.find((o) => o.id === g.orderId);
-  const hatch = sim.layout.hatch;
   if (order === undefined || order.state !== 'assembled') {
     sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
-    pushToast(sim, `Gru rejected the late ${g.recipe.name}.`);
+    pushToast(sim, `That ${g.recipe.name} expired on the bench. Scrapped.`);
     return;
   }
+  order.state = 'riding';
+  sim.beltItems.push({
+    id: sim.nextBeltItemId++,
+    orderId: order.id,
+    recipe: g.recipe,
+    x: m.x,
+    y: m.y,
+    speedFrac: Math.max(0, Math.min(1, order.patience / order.patienceMax)),
+  });
+  sim.poofs.push({ x: m.x, y: m.y + 6, t: 0, life: 0.35, r: 12 });
+  sfx.place();
+}
+
+/** Belt riders: drift to the compactor, where they ship and score. */
+export function updateBeltItems(sim: Sim, dt: number): void {
+  const belt = sim.layout.belt;
+  for (let i = sim.beltItems.length - 1; i >= 0; i--) {
+    const item = sim.beltItems[i]!;
+    item.x += belt.dx * belt.speed * dt;
+    item.y += belt.dy * belt.speed * dt;
+    if (item.x < belt.pressMouth - 8) continue;
+    sim.beltItems.splice(i, 1);
+    shipItem(sim, item);
+  }
+}
+
+function shipItem(sim: Sim, item: BeltItem): void {
+  const order = sim.orders.find((o) => o.id === item.orderId);
+  const press = sim.layout.belt.press;
+  const fx = press.x - 6;
+  const fy = sim.layout.belt.band.y + sim.layout.belt.band.h / 2 - 26;
+  sim.poofs.push({ x: fx, y: fy, t: 0, life: 0.4, r: 16 });
+  sfx.serve();
+  if (order === undefined || order.state !== 'riding') return;
   order.state = 'done';
   order.leavingT = 0;
   sim.streak += 1;
   sim.deliveries += 1;
-  sfx.serve();
   if (sim.deliveries % 5 === 0 && sim.hearts < 3) {
     sim.hearts += 1;
     sfx.heart();
     pushToast(sim, 'Gru forgives one order. Patience heart restored.');
   }
   const mult = Math.min(3, 1 + sim.streak * 0.1);
-  const speedBonus = Math.round((order.patience / order.patienceMax) * 50);
+  const speedBonus = Math.round(item.speedFrac * 50);
   const points = Math.round((100 + speedBonus) * mult);
   sim.score += points;
-  sim.floaters.push({ x: hatch.x, y: hatch.y + 30, text: `+${points}`, t: 0, life: 1.1, color: '#ffd76a' });
+  sim.floaters.push({ x: fx, y: fy, text: `+${points}`, t: 0, life: 1.1, color: '#ffd76a' });
 }
 
 /** A swept minion loses its cargo: parts hit the floor, gadgets are rejected. */
