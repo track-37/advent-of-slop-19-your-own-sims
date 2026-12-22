@@ -1,7 +1,6 @@
-// Grid A* (8-directional, no corner cutting) + string-pulled smoothing + wander picks.
+// Grid A* (8-directional, no corner cutting) + string-pulled smoothing.
 
-import { MILL_RADIUS, MILL_SAFE_BIAS } from './constants';
-import { cellCenter, isBlocked, isWalkablePoint, onBelt, worldToCell } from './factory';
+import { cellCenter, isBlocked, isWalkablePoint, worldToCell } from './factory';
 import type { Layout, Vec } from './types';
 
 interface Node {
@@ -119,21 +118,6 @@ function smooth(layout: Layout, pts: Vec[]): Vec[] {
     i = j;
   }
   return out;
-}
-
-/** Random walkable point near `from`; with prob `bias`, off the belt. */
-export function wanderTarget(layout: Layout, from: Vec, rnd: () => number, bias = MILL_SAFE_BIAS): Vec | null {
-  for (let attempt = 0; attempt < 14; attempt++) {
-    const ang = rnd() * Math.PI * 2;
-    const rad = 24 + rnd() * (MILL_RADIUS - 24);
-    const x = from.x + Math.cos(ang) * rad;
-    const y = from.y + Math.sin(ang) * rad;
-    if (!isWalkablePoint(layout, x, y)) continue;
-    const safe = !onBelt(layout, x, y, 6);
-    if (attempt < 10 && safe !== (rnd() < bias)) continue;
-    return { x, y };
-  }
-  return null;
 }
 
 /** Nearest walkable point to (x,y), searching outward in rings. */

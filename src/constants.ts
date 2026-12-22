@@ -19,11 +19,6 @@ export const DELIVER_TIME = 0.55;
 export const STUN_TIME = 2.0;
 export const PRESS_TIME = 0.55;
 export const REINSTATE_TIME = 0.45;
-export const MILL_RADIUS = 80;
-export const MILL_MIN = 3.5;
-export const MILL_MAX = 8;
-/** Chance a wander pick lands off the belt (belt loitering is the hazard). */
-export const MILL_SAFE_BIAS = 0.9;
 export const BUNDLE_MAX = 6;
 export const ASSEMBLE_TIME = 3.0;
 export const PICKUP_TIME = 0.4;
@@ -32,6 +27,10 @@ export const ORDER_LEAVE_TIME = 0.9;
 /** R2 baselines; the endless ramp (round 3) scales these. */
 export const SPAWN_INTERVAL = 11;
 export const PATIENCE_BASE = 48;
+/** Break-room brawl: all four sitting → grace → blows → knockout chance. */
+export const BRAWL_GRACE = 4;
+export const BLOW_INTERVAL = 1.1;
+export const KO_CHANCE = 0.5;
 export const MAX_ORDERS = 3;
 /** Difficulty ramp: D = minutes survived + deliveries * 0.15. */
 export const RAMP = {

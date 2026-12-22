@@ -36,8 +36,8 @@ export interface MinionDef {
 }
 
 export type MinionPhase =
-  | 'idle' // milling / standing at anchor
-  | 'walk' // following a path (wander or commanded)
+  | 'sit' // sitting in the break room (the idle state)
+  | 'walk' // following a path (home, wander-rescue or commanded)
   | 'grab' // at a box, taking a part
   | 'carry' // walking to a bench with a part
   | 'offer' // at a bench, handing parts over
@@ -47,9 +47,9 @@ export type MinionPhase =
   | 'swept' // riding the belt into the press
   | 'pressed' // getting stamped (squash animation)
   | 'reinstate' // popping back at the dock
-  | 'stunned'; // dizzy at the dock, commands auto-resume after
+  | 'stunned'; // dizzy after a compactor or scuffle knockout
 
-export type CommandKind = 'wander' | 'fetch' | 'toBench' | 'toBelt' | 'toItem';
+export type CommandKind = 'wander' | 'home' | 'fetch' | 'toBench' | 'toBelt' | 'toItem';
 
 export interface Command {
   kind: CommandKind;
@@ -91,14 +91,10 @@ export interface Minion {
   benchId: number | null;
   /** Retry timer while carrying with no bench available. */
   retryT: number;
-  /** Seconds spent standing on the belt (bracing grace before the drag bites). */
-  beltStand: number;
+  /** Comic lunge timer during break-room scuffles. */
+  lungeT: number;
   /** Grab/offer/deliver timers count down. */
   phaseT: number;
-  /** Milling: time until next wander pick. */
-  millT: number;
-  /** Anchor for milling (where it finished its last job or its dock spot). */
-  anchor: Vec;
   homeSpot: Vec;
   /** Babble bubble. */
   babbleT: number;
@@ -277,6 +273,10 @@ export interface Sim {
   lastTier: number;
   /** Best score this browser has ever seen. */
   best: number;
+  /** Break-room brawl timers: grace, blow clock, blow count. */
+  brawlT: number;
+  blowT: number;
+  blowCount: number;
   spawnT: number;
   nextOrderId: number;
   nextItemId: number;

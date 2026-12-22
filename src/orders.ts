@@ -12,7 +12,7 @@ import {
 import { findPath, nearestFree } from './path';
 import { beltDropPoint } from './factory';
 import { sfx } from './audio';
-import { pushToast } from './minions';
+import { goHome, pushToast } from './minions';
 import type { BeltItem, DropItem, Minion, Order, PartId, Sim, Vec } from './types';
 
 /** How many of `part` an order still needs (not buffered at a bench, not in flight). */
@@ -135,9 +135,7 @@ export function expireOrder(sim: Sim, o: Order): void {
   for (const m of sim.minions) {
     if (m.carryingGadget !== null && m.carryingGadget.orderId === o.id) {
       m.carryingGadget = null;
-      m.phase = 'idle';
-      m.path = [];
-      m.command = null;
+      goHome(sim, m);
       sim.poofs.push({ x: m.x, y: m.y, t: 0, life: 0.5, r: 18 });
     }
   }
@@ -368,7 +366,7 @@ export function onOfferDone(sim: Sim, m: Minion): void {
   const orderId = m.carryOrderId;
   m.carryOrderId = null;
   m.benchId = null;
-  m.phase = 'idle';
+  goHome(sim, m);
   if (part === null || bench === undefined) return;
   const orderGone = orderId !== null && !sim.orders.some((o) => o.id === orderId && o.state === 'active');
   if (bench.gadget !== null || bench.buffer.length >= BUNDLE_MAX || orderId === null || orderGone) {
@@ -384,12 +382,8 @@ export function onOfferDone(sim: Sim, m: Minion): void {
 export function placeGadgetOnBelt(sim: Sim, m: Minion): void {
   const g = m.carryingGadget;
   m.carryingGadget = null;
-  m.phase = 'idle';
-  m.path = [];
-  m.command = null;
   m.benchId = null;
-  m.anchor = { x: m.x, y: m.y };
-  m.millT = 1.5 + Math.random() * 2.5;
+  goHome(sim, m);
   if (g === null) return;
   const order = sim.orders.find((o) => o.id === g.orderId);
   if (order === undefined || order.state !== 'assembled') {

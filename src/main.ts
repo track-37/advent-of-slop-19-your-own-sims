@@ -2,7 +2,7 @@
 
 import { buildLayout, pickPreset, pointInRect } from './factory';
 import { initAudio, isMuted, setMuted, sfx } from './audio';
-import { commandWalk, createMinions, isSelectable, nearestIdle, pushToast, updateMinion } from './minions';
+import { commandWalk, createMinions, isSelectable, nearestIdle, pushToast, updateMinion, updateSitting } from './minions';
 import {
   difficulty,
   dispatchFetch,
@@ -63,6 +63,9 @@ function makeSim(layout: Layout): Sim {
     gruFlashT: 0,
     lastTier: 1,
     best: loadBest(),
+    brawlT: 0,
+    blowT: 0,
+    blowCount: 0,
     spawnT: 2.5,
     nextOrderId: 1,
     nextItemId: 1,
@@ -131,9 +134,8 @@ function resize(): void {
       const spot = layout.dock.spots[i % layout.dock.spots.length]!;
       m.x = spot.x;
       m.y = spot.y;
-      m.anchor = { ...spot };
       m.homeSpot = { ...spot };
-      m.phase = 'idle';
+      m.phase = 'sit';
       m.path = [];
       m.command = null;
       m.selected = false;
@@ -174,6 +176,7 @@ function updateSim(dt: number): void {
   updateOrders(sim, dt);
   updateBenches(sim, dt);
   updateBeltItems(sim, dt);
+  updateSitting(sim, dt);
   for (const b of sim.benches) {
     if (b.assembling !== null && Math.random() < dt * 5) sfx.ratchet();
   }

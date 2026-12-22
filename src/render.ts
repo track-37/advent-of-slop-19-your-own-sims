@@ -1226,8 +1226,10 @@ function drawMinion(ctx: CanvasRenderingContext2D, sim: Sim, m: Minion, t: numbe
     bobY = Math.abs(Math.sin(m.walkT * 11)) * 1.6;
     sy = 1 + Math.sin(m.walkT * 22) * 0.03;
     sx = 1 - Math.sin(m.walkT * 22) * 0.02;
-  } else if (m.phase === 'idle') {
-    bobY = Math.sin(t * 2 + m.seed) * 0.7;
+  } else if (m.phase === 'sit') {
+    bobY = Math.sin(t * 1.6 + m.seed) * 0.8;
+    sy = 0.94;
+    sx = 1.04;
   } else if (m.phase === 'pressed') {
     const k = 1 - Math.max(0, Math.min(1, m.pressT / 0.55));
     sx = 1 + k * 0.35;
@@ -1239,6 +1241,9 @@ function drawMinion(ctx: CanvasRenderingContext2D, sim: Sim, m: Minion, t: numbe
     sy = pop;
   }
   ctx.translate(0, -bobY);
+  if (m.lungeT > 0) {
+    ctx.translate(0, -Math.sin(((0.35 - m.lungeT) / 0.35) * Math.PI) * 4);
+  }
   ctx.scale(d.scale * sx, d.scale * sy);
 
   const walking = m.phase === 'walk';
@@ -1420,7 +1425,7 @@ function drawMinion(ctx: CanvasRenderingContext2D, sim: Sim, m: Minion, t: numbe
 
   // Gloves.
   ctx.fillStyle = P.glove;
-  const gy = swing * 4;
+  const gy = m.phase === 'sit' ? 8 : swing * 4;
   if (m.carryingPart !== null || m.carryingGadget !== null) {
     ellipse(ctx, -7, -17, 4.2, 4.2);
     ctx.fill();
@@ -1450,6 +1455,15 @@ function drawMinion(ctx: CanvasRenderingContext2D, sim: Sim, m: Minion, t: numbe
       const px = Math.cos(a) * 12;
       const py = -26 * d.scale + Math.sin(a) * 4;
       star(ctx, px, py, 3.2);
+    }
+  }
+
+  // Scuffle stars mid-lunge.
+  if (m.lungeT > 0) {
+    ctx.fillStyle = P.caution;
+    for (let i = 0; i < 3; i++) {
+      const a = t * 9 + (i * Math.PI * 2) / 3;
+      star(ctx, Math.cos(a) * 14, -30 * d.scale + Math.sin(a) * 5, 2.6);
     }
   }
 

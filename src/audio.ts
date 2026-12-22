@@ -146,6 +146,10 @@ export const sfx = {
   squeak(): void {
     blip(1150, 0.12, 'sine', 0.1, 0.1, 1900);
   },
+  thud(): void {
+    blip(90, 0.12, 'sine', 0.2);
+    noise(0.08, 0.15, 300, 0, 1.5);
+  },
   heart(): void {
     blip(1046, 0.12, 'sine', 0.13);
     blip(1568, 0.2, 'sine', 0.11, 0.09);

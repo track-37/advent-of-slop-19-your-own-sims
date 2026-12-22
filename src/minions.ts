@@ -1,9 +1,12 @@
-// Minion agents: phases, commands, movement, milling, belt drift and press accidents.
+// Minion agents: phases, commands, movement, home-and-sit idle, break-room brawls.
 
 import {
   BABBLES,
+  BLOW_INTERVAL,
+  BRAWL_GRACE,
   CARRY_SPEED,
   GRAB_TIME,
+  KO_CHANCE,
   MINION_DEFS,
   OFFER_TIME,
   PICKUP_TIME,
@@ -11,7 +14,7 @@ import {
   WALK_SPEED,
 } from './constants';
 import { beltDropPoint, nearestWalkable, onBelt } from './factory';
-import { findPath, wanderTarget } from './path';
+import { findPath } from './path';
 import { benchFront, loseCargo, onOfferDone, pickBench, placeGadgetOnBelt } from './orders';
 import { sfx } from './audio';
 import type { Command, Layout, Minion, Sim, Vec } from './types';
@@ -22,7 +25,7 @@ export function createMinions(layout: Layout): Minion[] {
     x: spot.x,
     y: spot.y,
     facing: -Math.PI / 2,
-    phase: 'idle',
+    phase: 'sit',
     walkT: 0,
     path: [],
     speed: WALK_SPEED,
@@ -33,10 +36,8 @@ export function createMinions(layout: Layout): Minion[] {
     carryOrderId: null,
     benchId: null,
     retryT: 0,
-    beltStand: 0,
+    lungeT: 0,
     phaseT: 0,
-    millT: 1 + Math.random() * 3,
-    anchor: { ...spot },
     homeSpot: { ...spot },
     babbleT: 0,
     babbleText: '',
@@ -51,12 +52,12 @@ export function createMinions(layout: Layout): Minion[] {
 }
 
 export function isBusy(m: Minion): boolean {
-  return m.phase !== 'idle';
+  return m.phase !== 'sit';
 }
 
 export function isSelectable(m: Minion): boolean {
   return (
-    m.phase === 'idle' ||
+    m.phase === 'sit' ||
     m.phase === 'walk' ||
     m.phase === 'grab' ||
     m.phase === 'carry' ||
@@ -81,12 +82,12 @@ export function commandWalk(sim: Sim, m: Minion, to: Vec, command: Command): boo
   return true;
 }
 
-/** Nearest idle (milling) minion to a point, for auto-dispatch. */
+/** Nearest sitting minion to a point, for auto-dispatch. */
 export function nearestIdle(sim: Sim, x: number, y: number): Minion | null {
   let best: Minion | null = null;
   let bestD = Infinity;
   for (const m of sim.minions) {
-    if (m.phase !== 'idle') continue;
+    if (m.phase !== 'sit') continue;
     const d = (m.x - x) ** 2 + (m.y - y) ** 2;
     if (d < bestD) {
       bestD = d;
@@ -96,14 +97,28 @@ export function nearestIdle(sim: Sim, x: number, y: number): Minion | null {
   return best;
 }
 
-function toIdle(m: Minion): void {
-  m.phase = 'idle';
+/** Send a minion back to its break-room spot; sit once there. */
+export function goHome(sim: Sim, m: Minion): void {
+  if (m.phase === 'sit') return;
+  if (m.phase === 'walk' && m.command?.kind === 'home') return;
+  const path = findPath(sim.layout, { x: m.x, y: m.y }, m.homeSpot);
+  if (path === null) {
+    m.phase = 'sit';
+    m.path = [];
+    m.command = null;
+    return;
+  }
+  m.phase = 'walk';
+  m.command = { kind: 'home', to: { ...m.homeSpot } };
+  m.path = path;
+}
+
+function sitDown(m: Minion): void {
+  m.phase = 'sit';
   m.path = [];
   m.command = null;
   m.benchId = null;
   m.retryT = 0;
-  m.anchor = { x: m.x, y: m.y };
-  m.millT = 1.5 + Math.random() * 2.5;
 }
 
 /** Point a carrying minion at the nearest bench that can take its part. */
@@ -133,7 +148,7 @@ function finishGrab(sim: Sim, m: Minion): void {
       ? sim.layout.boxes.find((b) => b.id === cmd.boxId)
       : undefined;
   if (cmd === null || box === undefined) {
-    toIdle(m);
+    goHome(sim, m);
     return;
   }
   const order = sim.orders.find((o) => o.id === cmd.orderId && o.state === 'active');
@@ -153,7 +168,7 @@ function finishPickup(sim: Sim, m: Minion): void {
       : undefined;
   m.command = null;
   if (item === undefined) {
-    toIdle(m);
+    goHome(sim, m);
     return;
   }
   sim.items = sim.items.filter((i) => i.id !== item.id);
@@ -166,62 +181,37 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
   const layout = sim.layout;
   m.babbleT = Math.max(0, m.babbleT - dt);
   m.sootT = Math.max(0, m.sootT - dt);
+  m.lungeT = Math.max(0, m.lungeT - dt);
 
   // Belt drift applies whenever the minion's center is on the band and it is
-  // not already in a press/dock animation. Standing still on the belt = swept.
+  // not already in a press/dock animation. Walkers fight it; sitters are home.
   const drifting =
-    m.phase !== 'pressed' && m.phase !== 'reinstate' && m.phase !== 'stunned' && m.phase !== 'swept';
+    m.phase !== 'pressed' &&
+    m.phase !== 'reinstate' &&
+    m.phase !== 'stunned' &&
+    m.phase !== 'swept' &&
+    m.phase !== 'sit';
   if (drifting && onBelt(layout, m.x, m.y)) {
-    m.beltStand += dt;
     m.x += layout.belt.dx * layout.belt.speed * dt;
     m.y += layout.belt.dy * layout.belt.speed * dt;
     if (
       layout.belt.horizontal &&
       m.x >= layout.belt.pressMouth - 10 &&
-      (m.phase === 'idle' || m.phase === 'walk' || m.phase === 'carry' || m.phase === 'toBelt')
+      (m.phase === 'walk' || m.phase === 'carry' || m.phase === 'toBelt')
     ) {
       startPressed(sim, m);
       return;
     }
-  } else {
-    m.beltStand = 0;
   }
 
   switch (m.phase) {
-    case 'idle': {
-      // Standing on the belt for more than the bracing grace: scramble off
-      // it (a commanded walk or a tap-rescue overrides this sooner).
-      if (m.beltStand > 1.5) {
-        const escape = wanderTarget(layout, m.anchor, Math.random, 0.98);
-        if (escape !== null) {
-          const path = findPath(layout, { x: m.x, y: m.y }, escape);
-          if (path !== null && path.length > 0) {
-            m.path = path;
-            m.command = { kind: 'wander', to: escape };
-            m.phase = 'walk';
-            break;
-          }
-        }
-      }
-      m.millT -= dt;
+    case 'sit': {
       m.babbleCd -= dt;
       if (m.babbleCd <= 0 && m.babbleT <= 0) {
         m.babbleT = 1.5;
         m.babbleText = BABBLES[Math.floor(Math.random() * BABBLES.length)] ?? 'Bi-do!';
         m.babbleCd = 6 + Math.random() * 9;
         sfx.babble(m.def.scale);
-      }
-      if (m.millT <= 0) {
-        const target = wanderTarget(layout, m.anchor, Math.random);
-        if (target !== null) {
-          const path = findPath(layout, { x: m.x, y: m.y }, target);
-          if (path !== null && path.length > 0) {
-            m.path = path;
-            m.command = { kind: 'wander', to: target };
-            m.phase = 'walk';
-          }
-        }
-        m.millT = 3.5 + Math.random() * 4.5;
       }
       break;
     }
@@ -231,12 +221,16 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
       m.walkT = 0;
       const cmd = m.command;
       if (cmd === null) {
-        toIdle(m);
+        sitDown(m);
         break;
       }
       switch (cmd.kind) {
         case 'wander':
-          toIdle(m);
+        case 'home':
+          // Break-room behaviour must not leak onto the conveyor: if this
+          // arrival point is on the belt, head home instead of sitting.
+          if (onBelt(layout, m.x, m.y)) goHome(sim, m);
+          else sitDown(m);
           break;
         case 'fetch': {
           const box = sim.layout.boxes.find((b) => b.id === cmd.boxId);
@@ -252,6 +246,9 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
         case 'toItem':
           m.phase = 'pickup';
           m.phaseT = PICKUP_TIME;
+          break;
+        default:
+          sitDown(m);
           break;
       }
       break;
@@ -322,18 +319,68 @@ export function updateMinion(sim: Sim, m: Minion, dt: number): void {
     case 'stunned': {
       m.stunT -= dt;
       if (m.stunT <= 0) {
-        m.phase = 'idle';
         m.x = m.homeSpot.x;
         m.y = m.homeSpot.y;
-        m.anchor = { ...m.homeSpot };
         m.command = null;
         m.resume = null;
-        m.millT = 1 + Math.random() * 2;
+        sitDown(m);
       }
       break;
     }
     default:
       break;
+  }
+}
+
+/** Break-room brawl: four sitters → grace → comic blows → knockout chance. */
+export function updateSitting(sim: Sim, dt: number): void {
+  const sitters = sim.minions.filter((m) => m.phase === 'sit');
+  if (sitters.length < sim.minions.length) {
+    sim.brawlT = 0;
+    sim.blowT = 0;
+    sim.blowCount = 0;
+    return;
+  }
+  sim.brawlT += dt;
+  if (sim.brawlT < BRAWL_GRACE) return;
+  sim.blowT += dt;
+  if (sim.blowT < BLOW_INTERVAL) return;
+  sim.blowT = 0;
+  sim.blowCount += 1;
+  const i = Math.floor(Math.random() * sitters.length);
+  let j = Math.floor(Math.random() * sitters.length);
+  if (i === j) j = (j + 1) % sitters.length;
+  const a = sitters[i]!;
+  const b = sitters[j]!;
+  a.lungeT = 0.35;
+  b.lungeT = 0.35;
+  a.facing = Math.atan2(b.y - a.y, b.x - a.x);
+  b.facing = Math.atan2(a.y - b.y, a.x - b.x);
+  sfx.thud();
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2 - 14;
+  for (let k = 0; k < 5; k++) {
+    const ang = Math.random() * Math.PI * 2;
+    sim.sparks.push({
+      x: mx,
+      y: my,
+      vx: Math.cos(ang) * 50,
+      vy: Math.sin(ang) * 50 - 20,
+      t: 0,
+      life: 0.4,
+      color: '#ffd76a',
+    });
+  }
+  if (sim.blowCount >= 3 && Math.random() < KO_CHANCE) {
+    const ko = sitters[Math.floor(Math.random() * sitters.length)]!;
+    ko.phase = 'stunned';
+    ko.stunT = 2.0;
+    ko.sootT = 7;
+    ko.path = [];
+    ko.command = null;
+    sfx.clang();
+    sfx.squeak();
+    pushToast(sim, `${ko.def.name} knocked himself out in a break-room scuffle.`);
   }
 }
 
